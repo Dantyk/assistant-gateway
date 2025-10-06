@@ -1,0 +1,30 @@
+version: 1
+
+core:
+  notes:
+    dsn: "${NOTES_DSN:-file:./data/assistant.db}"
+    table: "notes"
+    key_col: "key"
+    value_col: "value"
+
+semantic:
+  provider: openai
+  openai:
+    model: "${EMBED_MODEL:-text-embedding-3-small}"
+    min_confidence: 0.70
+    top_k: 6
+
+responses:
+  model: "${OPENAI_MODEL:-gpt-5-thinking}"
+  system_prompt_path: "./config/system_prompt.md"
+
+plugins:
+  - name: notes
+    config: "./config/plugins.d/notes.yaml"
+    enabled: true
+  - name: openhab
+    config: "./config/plugins.d/openhab.yaml"
+    enabled: true
+  - name: openwrt
+    config: "./config/plugins.d/openwrt.yaml"
+    enabled: true

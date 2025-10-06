@@ -1,0 +1,17 @@
+{
+  "name": "assistant-gateway",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "NODE_ENV=development node src/server.mjs",
+    "build-index": "node src/cli/build-index.mjs",
+    "ask": "node src/cli/ask.mjs \"Aká je teplota v obývačke?\""
+  },
+  "dependencies": {
+    "better-sqlite3": "^9.4.1",
+    "express": "^4.19.2",
+    "openai": "^4.57.0",
+    "yaml": "^2.5.1"
+  }
+}

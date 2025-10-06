@@ -1,0 +1,32 @@
+driver: sqlite
+connection:
+  dsn: "${NOTES_DSN:-file:./data/assistant.db}"
+  table: "notes"
+  key_col: "key"
+  value_col: "value"
+ops:
+  get:
+    note_by_key:
+      query: "SELECT * FROM notes WHERE key = :key LIMIT 1"
+      required_params: ["key"]
+      synonyms: ["zisti poznámku","note get","čo je pod kľúčom"]
+      doc: "Jedna poznámka podľa kľúča."
+    notes_by_prefix:
+      query: "SELECT * FROM notes WHERE key LIKE :prefix || '%'"
+      required_params: ["prefix"]
+      synonyms: ["vyhľadá poznámky","list device.","search notes"]
+      doc: "Poznámky podľa prefixu."
+  set:
+    note_set:
+      mutation: |
+        INSERT INTO notes(key,value,tags,created_at)
+        VALUES(:key,:value,:tags,CAST(strftime('%s','now') AS INT))
+        ON CONFLICT(key) DO UPDATE SET value=:value, tags=:tags;
+      required_params: ["key","value"]
+      synonyms: ["ulož poznámku","zapamätaj si"]
+      doc: "Ulož/aktualizuj poznámku."
+    note_delete:
+      mutation: "DELETE FROM notes WHERE key=:key"
+      required_params: ["key"]
+      synonyms: ["zabudni","vymaž poznámku"]
+      doc: "Vymaž poznámku."

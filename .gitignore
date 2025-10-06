@@ -1,0 +1,11 @@
+node_modules/
+npm-debug.log*
+yarn.lock
+.pnpm-store/
+.env
+secrets/
+data/
+vecdb/
+*.db
+*.tar
+.DS_Store

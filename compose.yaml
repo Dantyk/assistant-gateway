@@ -1,0 +1,15 @@
+services:
+  gateway:
+    build: .
+    env_file: [.env]
+    environment:
+      NODE_ENV: production
+    volumes:
+      - ./config:/app/config:ro
+      - ./public:/app/public:ro
+      - ./data:/app/data
+      - ./vecdb:/app/vecdb
+      - ./secrets:/run/secrets:ro
+    ports:
+      - "8088:8088"
+    restart: unless-stopped

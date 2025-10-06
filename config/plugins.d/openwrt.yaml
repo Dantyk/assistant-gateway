@@ -1,0 +1,29 @@
+driver: ssh
+connection:
+  host: "${OPENWRT_HOST}"
+  key_path: "${OPENWRT_KEY:/run/secrets/OPENWRT_KEY}"
+  options: ["-o","BatchMode=yes","-o","StrictHostKeyChecking=accept-new"]
+ops:
+  get:
+    wan_ip:
+      cmd: "ubus call network.interface.wan status | jsonfilter -e '@.ipv4_address[0].address'"
+      synonyms: ["wan ip","verejná ip","moja ip"]
+      doc: "Verejná IPv4 adresa."
+    net_blocked:
+      cmd: "/usr/local/bin/kidsctl.sh blocked"
+      synonyms: ["kto je blokovaný","zablokované ip"]
+      doc: "Zoznam blokovaných IP."
+  set:
+    net_block:
+      cmd_template: "/usr/local/bin/kidsctl.sh block ${ip}"
+      required_params: ["ip"]
+      param_types: { ip: "ipv4" }
+      confirm: true
+      synonyms: ["zablokuj internet","block {ip}","odpoj {ip}"]
+      doc: "Zablokovať IP."
+    net_unblock:
+      cmd_template: "/usr/local/bin/kidsctl.sh unblock ${ip}"
+      required_params: ["ip"]
+      param_types: { ip: "ipv4" }
+      synonyms: ["odblokuj internet","unblock {ip}","pusti na net"]
+      doc: "Odblokovať IP."
