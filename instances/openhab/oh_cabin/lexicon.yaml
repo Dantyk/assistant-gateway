@@ -1,0 +1,5 @@
+items:
+  - item: Cabin_Living_Temperature
+    names: ["teplota v obývačke na chate","obývačka chata teplota"]
+  - item: Cabin_Bedroom_Temperature
+    names: ["teplota v spálni na chate","spálňa chata teplota"]

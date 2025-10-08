@@ -1,0 +1,12 @@
+driver: sqlite
+connection:
+  dsn: "file:./notes.db?mode=rwc"
+  pragmas: { journal_mode: "WAL" }
+
+table: "notes"
+columns:
+  key: "key"
+  value: "value"
+  tags: "tags"
+  updated_at: "updated_at"
+  expires_at: "expires_at"

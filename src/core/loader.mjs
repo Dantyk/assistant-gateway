@@ -1,25 +1,38 @@
-import fs from "fs";
-import YAML from "yaml";
+// src/core/loader.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
 
-function expandEnv(val) {
-  if (typeof val === "string") {
-    return val.replace(/\$\{([A-Z0-9_]+)(?::-(.*?))?\}/g, (_, v, dflt) => {
-      const env = process.env[v];
-      return env !== undefined ? env : (dflt !== undefined ? dflt : "${"+v+"}");
-    });
-  } else if (Array.isArray(val)) return val.map(expandEnv);
-  else if (val && typeof val === "object") {
-    const o={}; for (const [k,v] of Object.entries(val)) o[k]=expandEnv(v); return o;
+const ROOT = process.cwd();
+
+export function loadYamlFile(fp) {
+  const abs = path.resolve(ROOT, fp);
+  const txt = fs.readFileSync(abs, 'utf8');
+  return YAML.parse(txt);
+}
+
+export function expandEnvInObject(obj) {
+  if (obj == null) return obj;
+  if (typeof obj === 'string') {
+    return obj.replace(/\$\{([A-Z0-9_]+)\}/g, (_, k) => process.env[k] ?? '');
   }
-  return val;
+  if (Array.isArray(obj)) return obj.map(v => expandEnvInObject(v));
+  if (typeof obj === 'object') {
+    const out = {};
+    for (const [k,v] of Object.entries(obj)) out[k] = expandEnvInObject(v);
+    return out;
+  }
+  return obj;
 }
 
 export function loadConfig() {
-  const main = YAML.parse(fs.readFileSync("./config/assistant.config.yaml","utf8"));
-  const cfg = expandEnv(main);
-  cfg.plugins = (cfg.plugins || []).filter(p => p.enabled !== false).map(p => ({
-    ...p,
-    configResolved: expandEnv(YAML.parse(fs.readFileSync(p.config,"utf8")))
-  }));
-  return cfg;
+  const CAND = ['assistant.config.yaml', 'assistant.config.yml', 'config/assistant.config.yaml'];
+  for (const f of CAND) {
+    const abs = path.resolve(ROOT, f);
+    if (fs.existsSync(abs)) {
+      const cfg = loadYamlFile(abs) || {};
+      return expandEnvInObject(cfg);
+    }
+  }
+  throw new Error('assistant.config.yaml not found');
 }

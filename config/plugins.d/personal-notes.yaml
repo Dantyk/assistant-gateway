@@ -1,9 +1,13 @@
 driver: sqlite
 connection:
-  dsn: "${NOTES_DSN:-file:./data/assistant.db}"
+  dsn: "file:./data/assistant.db?mode=rwc"
   table: "notes"
-  key_col: "key"
-  value_col: "value"
+  columns:
+    key: "key"
+    value: "value"          # ty používaš 'value', nie 'value_json'
+    tags: "tags"
+    updated_at: "created_at"  # mapujeme na tvoje created_at
+    expires_at: "expires_at"  # ak stĺpec nemáš, nechaj ale nevadi (NULL)
 ops:
   get:
     note_by_key:

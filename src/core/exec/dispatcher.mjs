@@ -1,0 +1,90 @@
+// src/core/exec/dispatcher.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+
+import * as openhab from '../../plugins/openhab-adapter.mjs';
+import * as openwrt from '../../plugins/openwrt-adapter.mjs';
+import * as notes from '../../plugins/notes-adapter.mjs';
+
+const ADAPTERS = {
+  openhab,
+  openwrt,
+  notes,
+};
+
+const REGISTRY = {
+  // instanceId -> { id, type, path, config, adapter }
+};
+
+function readInstanceConfig(instPath) {
+  const cfgFile = path.join(instPath, 'config.yaml');
+  if (!fs.existsSync(cfgFile)) throw new Error(`Missing instance config: ${cfgFile}`);
+  const txt = fs.readFileSync(cfgFile, 'utf8');
+  const cfg = YAML.parse(txt) || {};
+  return cfg;
+}
+
+export async function initDispatcher(globalCfg, opts = {}) {
+  const only = opts.onlyInstances ? new Set([...opts.onlyInstances]) : null;
+  (globalCfg.plugins || []).forEach(p => {
+    if (!p?.id || !p?.type || !p?.path) return;
+    if (only && !only.has(p.id)) return;
+
+    const instPath = path.resolve(process.cwd(), p.path);
+    const adapter = ADAPTERS[p.type];
+    if (!adapter) return; // neznámy typ
+
+    const instCfg = readInstanceConfig(instPath);
+    REGISTRY[p.id] = {
+      id: p.id,
+      type: p.type,
+      path: instPath,
+      config: instCfg,
+      adapter,
+    };
+  });
+}
+
+function assertOpAllowed(instanceCfg, op) {
+  const ops = instanceCfg?.ops || {};
+  const allowed = new Set([
+    ...Object.keys(ops.get || {}),
+    ...Object.keys(ops.set || {}),
+  ]);
+  // NOTES adapter má univerzálne defaulty, ak ops nie je definované
+  if (!allowed.size) return true;
+  return allowed.has(op);
+}
+
+/**
+ * args: { plugin, instance, op, args }
+ */
+export async function dispatchToolCall(args, globalCfg) {
+  const { plugin, instance, op, args: opArgs } = args || {};
+  if (!plugin || !instance || !op) {
+    return { ok: false, error: 'plugin, instance, op are required' };
+  }
+
+  const reg = REGISTRY[instance];
+  if (!reg) return { ok: false, error: `instance not registered: ${instance}` };
+  if (reg.type !== plugin) return { ok: false, error: `plugin mismatch: expected ${reg.type}, got ${plugin}` };
+
+  if (!assertOpAllowed(reg.config, op)) {
+    return { ok: false, error: `operation not allowed by instance config: ${op}` };
+  }
+
+  try {
+    const out = await reg.adapter.handle({
+      instanceId: reg.id,
+      instancePath: reg.path,
+      instanceConfig: reg.config,
+      op,
+      args: opArgs || {},
+      globalCfg,
+    });
+    return out;
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+}

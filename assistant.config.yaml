@@ -1,0 +1,156 @@
+instructions_root: "./prompts"
+
+# ── Router DOMÉN (vyberie, ktorú doménu použiť pri otázke) ──
+domains_router:
+  default_domain: "smarthome"
+  ask_if_ambiguous: true
+  ambiguous_prompt: "Mám použiť profil *smarthome* alebo *kidsweb*?"
+
+  rules:
+    - if_any_keywords: ["router","sieť","kvóty","web","blokuj","deti","kids"]
+      domain: "kidsweb"
+    - if_any_keywords: ["svetlo","roleta","zásuvka","teplota","openhab","scéna"]
+      domain: "smarthome"
+
+  semantic:
+    enabled: true
+    threshold: 0.62
+    candidates:
+      - domain: "smarthome"
+        examples: ["aká je teplota v obývačke","zapni svetlo v spálni","stav roliet"]
+      - domain: "kidsweb"
+        examples: ["ukáž top domény","kto je online najviac","zablokuj 192.168.40.188"]
+
+  learning:
+    enabled: true
+    actor_resolution:
+      order: ["header.X-User-ID","cookie.user_id","header.X-Device-ID","ip"]
+    notes:
+      instance: "global_notes"           # kde uložiť poslednú doménu
+      key: "profile.${actor}.last_domain"
+      ttl_days: 180
+    weights:
+      keyword: 1.0
+      regex: 0.9
+      semantic: 0.7
+      last_used: 0.6
+
+  multi_target:
+    enabled: true
+    detectors:
+      - domain: "smarthome"
+        keywords_any: ["svetlo","openhab","scéna","teplota","v obývačke","doma","na chate"]
+      - domain: "kidsweb"
+        keywords_any: ["kvóty","blokuj","top domény","kids","sieť","router"]
+    max_domains: 2
+    aggregation: "parallel"
+
+# ── Domény ──
+domains:
+  # Smart Home (OpenHAB, multi-inštančne)
+  - name: "smarthome"
+    enabled: true
+    instructions:
+      file: "domains/smarthome.md"
+    plugins: ["oh_home","oh_cabin","smarthome_notes"]   # ktoré inštancie môže táto doména použiť
+    tool_prefixes: ["hab_","semantic_","get_","set_"]
+
+    router:                           # výber openHAB inštancie v rámci domény
+      default_instance: "oh_home"
+      ask_if_ambiguous: true
+      ambiguous_prompt: "Mám použiť *domov* alebo *chatu*?"
+      rules:
+        - if_any_keywords: ["chata","chalupa","cabin"]  # → oh_cabin
+          instance: "oh_cabin"
+        - if_regex: "(?i)na\\s+chate|na\\s+chalup(e|e)"
+          instance: "oh_cabin"
+        - if_any_keywords: ["doma","domov"]
+          instance: "oh_home"
+      semantic:
+        enabled: true
+        threshold: 0.65
+        candidates:
+          - instance: "oh_home"
+            examples: ["v obývačke","doma","v kuchyni","v spálni"]
+          - instance: "oh_cabin"
+            examples: ["na chate","v chate","horná spálňa na chate"]
+      learning:
+        enabled: true
+        actor_resolution:
+          order: ["header.X-User-ID","cookie.user_id","header.X-Device-ID","ip"]
+        notes:
+          instance: "smarthome_notes"   # per-domain last_instance
+          key: "profile.${actor}.last_instance"
+          ttl_days: 180
+        weights:
+          keyword: 1.0
+          regex: 0.9
+          semantic: 0.7
+          last_used: 0.6
+
+      # „…na chate aj doma?“ → paralelné dotazy do oboch inštancií
+      multi_target:
+        enabled: true
+        detectors:
+          - instance: "oh_cabin"
+            keywords_any: ["na chate","chata","chalupa","cabin"]
+          - instance: "oh_home"
+            keywords_any: ["doma","domov","u nás"]
+        require_distinct: true
+        max_instances: 3
+        aggregation: "parallel"
+
+    knowledge:                         # doménová znalostná DB: NOTES → prompt + tools
+      notes_instances: ["smarthome_notes","global_notes"]
+      hydrate:
+        mode: "all"                    # načítaj celé notes (pri veľkých DB zváž prefixes)
+        max_bytes: 262144              # bezpečnostný strop ~256 kB na prompt
+        inject_into_prompt: true
+        provide_to_tools: true
+
+  # Kids Web (OpenWrt + vlastné notes)
+  - name: "kidsweb"
+    enabled: true
+    instructions:
+      file: "domains/kidsweb.md"
+    plugins: ["owrt_main","kidsweb_notes"]
+    tool_prefixes: ["net_","quota_","web_"]
+    router:                             # zatiaľ len jedna inštancia
+      default_instance: "owrt_main"
+      ask_if_ambiguous: false
+      rules: []
+      semantic: { enabled: false }
+      learning: { enabled: false }
+    knowledge:
+      notes_instances: ["kidsweb_notes","global_notes"]
+      hydrate:
+        mode: "all"
+        max_bytes: 262144
+        inject_into_prompt: true
+        provide_to_tools: true
+
+# ── Plugin INŠTANCIE (načítajú sa len ak sú v enabled doménach) ──
+plugins:
+  - id: "oh_home"
+    type: "openhab"
+    path: "./instances/openhab/oh_home"     # priečinok inštancie (štandardné názvy súborov)
+
+  - id: "oh_cabin"
+    type: "openhab"
+    path: "./instances/openhab/oh_cabin"
+
+  - id: "owrt_main"
+    type: "openwrt"
+    path: "./instances/openwrt/owrt_main"
+
+  - id: "global_notes"
+    type: "notes"
+    path: "./instances/notes/global_notes"
+
+  - id: "smarthome_notes"
+    type: "notes"
+    path: "./instances/notes/smarthome_notes"
+
+  - id: "kidsweb_notes"
+    type: "notes"
+    path: "./instances/notes/kidsweb_notes"

@@ -1,11 +1,24 @@
+# node
 node_modules/
 npm-debug.log*
-yarn.lock
+.yarn/*
 .pnpm-store/
+
+# env a tajomstvá
 .env
-secrets/
+.env.*
+!/.env.example
+/run/secrets/
+instances/**/ssh_key
+instances/**/ssh_key.pub
+
+# lokálne dáta/DB
 data/
-vecdb/
-*.db
-*.tar
-.DS_Store
+**/*.db
+**/*.db-*
+**/*.sqlite
+
+# build/cache
+dist/
+.cache/
+tmp/

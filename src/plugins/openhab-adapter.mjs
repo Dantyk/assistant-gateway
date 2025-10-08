@@ -1,0 +1,166 @@
+// src/plugins/openhab-adapter.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+import Database from 'better-sqlite3';
+import OpenAI from 'openai';
+
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+function abs(base, rel) { return path.resolve(base, rel); }
+function lc(s) { return String(s || '').toLowerCase(); }
+
+function getConn(cfg) {
+  const base = cfg?.connection?.base_url;
+  const token = cfg?.connection?.token || null;
+  if (!base) throw new Error('openhab: missing connection.base_url');
+  return { base: base.replace(/\/+$/,''), token };
+}
+
+async function habGetItem({ base, token }, item) {
+  const url = `${base}/rest/items/${encodeURIComponent(item)}`;
+  const resp = await fetch(url, {
+    headers: {
+      'Accept': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    },
+  });
+  if (!resp.ok) throw new Error(`openhab get_item HTTP ${resp.status}`);
+  const j = await resp.json();
+  const state = j?.state ?? null;
+  let num = null;
+  if (state != null) {
+    const n = Number(state);
+    if (!Number.isNaN(n)) num = n;
+  }
+  return { item, state, number: num, raw: j };
+}
+
+async function habSetItem({ base, token }, item, value) {
+  const url = `${base}/rest/items/${encodeURIComponent(item)}`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'text/plain',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+    },
+    body: String(value)
+  });
+  if (!resp.ok) throw new Error(`openhab set_item HTTP ${resp.status}`);
+  return { item, value, ok: true };
+}
+
+function loadLexicon(instPath, instCfg) {
+  const lf = instCfg?.lexicon?.file;
+  if (!lf) return null;
+  const p = abs(instPath, lf);
+  if (!fs.existsSync(p)) return null;
+  const txt = fs.readFileSync(p, 'utf8');
+  const data = YAML.parse(txt) || {};
+  const items = (data.items || []).map(it => ({
+    item: String(it.item),
+    names: (it.names || []).map(lc)
+  }));
+  return { items };
+}
+
+function simpleSemanticMap(lex, query, topK = 5) {
+  if (!lex) return [];
+  const q = lc(query);
+  const scored = [];
+  for (const it of (lex.items || [])) {
+    let score = 0;
+    for (const nm of it.names) {
+      if (!nm) continue;
+      if (q.includes(nm)) score = Math.max(score, Math.min(0.99, nm.length / Math.max(q.length, 1)));
+    }
+    if (score > 0) scored.push({ item: it.item, score });
+  }
+  scored.sort((a,b)=>b.score-a.score);
+  return scored.slice(0, topK);
+}
+
+function normalize(vec) {
+  let s = 0;
+  for (const v of vec) s += v*v;
+  const n = Math.sqrt(s) || 1;
+  return vec.map(v => v/n);
+}
+
+async function embedQuery(text, model) {
+  const r = await openai.embeddings.create({ model, input: text });
+  return normalize(r.data[0].embedding);
+}
+
+function cosine(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length && i < b.length; i++) s += a[i]*b[i];
+  return s;
+}
+
+function searchIndex(instPath, instCfg, qvec, topK) {
+  const idxPath = path.resolve(instPath, instCfg?.semantic?.index_path || './semantic.index.sqlite');
+  if (!fs.existsSync(idxPath)) return null;
+  const db = new Database(idxPath, {});
+  try {
+    const rows = db.prepare(`SELECT item, text, vec_json FROM embeds`).all();
+    const scores = new Map(); // item -> max score
+    for (const r of rows) {
+      const v = JSON.parse(r.vec_json);
+      const s = cosine(qvec, v);
+      const prev = scores.get(r.item);
+      if (prev == null || s > prev) scores.set(r.item, s);
+    }
+    return Array.from(scores.entries())
+      .map(([item, score]) => ({ item, score }))
+      .sort((a,b)=>b.score-a.score)
+      .slice(0, topK);
+  } finally {
+    try { db.close(); } catch {}
+  }
+}
+
+export async function handle(ctx) {
+  const { instancePath, instanceConfig, op, args } = ctx;
+  const conn = getConn(instanceConfig);
+
+  if (op === 'hab_get_item') {
+    const { item, as_number = true } = args || {};
+    if (!item) return { ok: false, error: 'item required' };
+    const out = await habGetItem(conn, item);
+    if (as_number && typeof out.number === 'number') {
+      return { ok: true, item: out.item, value: out.number, raw: out.raw };
+    }
+    return { ok: true, item: out.item, value: out.state, raw: out.raw };
+  }
+
+  if (op === 'hab_set_item') {
+    const { item, value } = args || {};
+    if (!item || value == null) return { ok: false, error: 'item and value required' };
+    const out = await habSetItem(conn, item, value);
+    return { ok: true, ...out };
+  }
+
+  if (op === 'semantic_map') {
+    const { query, top_k = 5 } = args || {};
+    if (!query) return { ok: false, error: 'query required' };
+
+    // Prefer embeddings index, fallback na lexikon
+    if (instanceConfig?.semantic?.provider === 'openai') {
+      const model = instanceConfig?.semantic?.embedding_model || (process.env.EMBED_MODEL || 'text-embedding-3-small');
+      try {
+        const qvec = await embedQuery(query, model);
+        const hits = searchIndex(instancePath, instanceConfig, qvec, top_k);
+        if (hits && hits.length) return { ok: true, items: hits };
+      } catch (e) {
+        // padni na lexikon
+      }
+    }
+
+    const lex = loadLexicon(instancePath, instanceConfig);
+    const items = simpleSemanticMap(lex, query, top_k);
+    return { ok: true, items };
+  }
+
+  return { ok: false, error: `unknown op: ${op}` };
+}

@@ -6,7 +6,7 @@ connection:
 ops:
   get:
     wan_ip:
-      cmd: "ubus call network.interface.wan status | jsonfilter -e '@.ipv4_address[0].address'"
+      cmd: "ubus call network.interface.wan status | jsonfilter -e '@.ipv4-address[0].address'"
       synonyms: ["wan ip","verejná ip","moja ip"]
       doc: "Verejná IPv4 adresa."
     net_blocked:
