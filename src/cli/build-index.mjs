@@ -4,11 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import Database from 'better-sqlite3';
-import OpenAI from 'openai';
 import { loadConfig, expandEnvInObject } from '../core/loader.mjs';
-
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-const EMBED_MODEL = process.env.EMBED_MODEL || 'text-embedding-3-small';
+import { embeddingService } from '../core/embedding/embedding-service.mjs';
 
 function readYaml(fp) {
   const txt = fs.readFileSync(fp, 'utf8');
@@ -20,12 +17,6 @@ function normalize(vec) {
   for (const v of vec) sum += v*v;
   const n = Math.sqrt(sum) || 1;
   return vec.map(v => v/n);
-}
-
-async function embedAll(texts, model) {
-  if (!texts.length) return [];
-  const resp = await openai.embeddings.create({ model, input: texts });
-  return resp.data.map(d => d.embedding);
 }
 
 function ensureTables(db) {
@@ -74,15 +65,15 @@ function collectLabels(instPath, instCfg) {
   try {
     const cfg = loadConfig();
     const plugins = cfg.plugins || [];
-    const ohInstances = plugins.filter(p => p.type === 'openhab');
+    const semanticInstances = plugins.filter(p => p.type === 'openhab' || p.type === 'openwrt' || p.type === 'notes');
 
-    if (!ohInstances.length) {
-      console.log('Žiadne openhab inštancie v konfigurácii.');
+    if (!semanticInstances.length) {
+      console.log('Žiadne inštancie s možnou semantic podporou v konfigurácii.');
       process.exit(0);
     }
 
     let total = 0;
-    for (const inst of ohInstances) {
+    for (const inst of semanticInstances) {
       const instPath = path.resolve(process.cwd(), inst.path);
       const instCfgPath = path.join(instPath, 'config.yaml');
       if (!fs.existsSync(instCfgPath)) { console.warn('Missing config:', instCfgPath); continue; }
@@ -91,8 +82,8 @@ function collectLabels(instPath, instCfg) {
       let instCfg = readYaml(instCfgPath) || {};
       instCfg = expandEnvInObject(instCfg);
 
-      if (instCfg?.semantic?.provider !== 'openai') {
-        console.log(`[${inst.id}] semantic.provider != openai → preskakujem`);
+      if (!instCfg?.semantic?.provider) {
+        console.log(`[${inst.id}] semantic.provider not configured → preskakujem`);
         continue;
       }
 
@@ -103,8 +94,8 @@ function collectLabels(instPath, instCfg) {
       }
 
       const texts = labels.map(l => l.text);
-      const vecs = await embedAll(texts, instCfg?.semantic?.embedding_model || EMBED_MODEL);
-      const rows = labels.map((l, i) => ({ ...l, vec: normalize(vecs[i]) }));
+      const vecs = await embeddingService.generateEmbeddings(texts, instCfg.semantic);
+      const rows = labels.map((l, i) => ({ ...l, vec: vecs[i] }));
 
       const idxPath = path.resolve(instPath, instCfg?.semantic?.index_path || './semantic.index.sqlite');
       const db = new Database(idxPath);

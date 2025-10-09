@@ -14,6 +14,9 @@ domains_router:
 
   semantic:
     enabled: true
+    provider: "local"                    # "local" or "openai"  
+    embedding_model: "all-MiniLM-L6-v2" # local model or "text-embedding-3-small" for OpenAI
+    models_dir: "./models"               # where to download/cache local models (only for local provider)
     threshold: 0.62
     candidates:
       - domain: "smarthome"
@@ -68,6 +71,9 @@ domains:
           instance: "oh_home"
       semantic:
         enabled: true
+        provider: "local"                    # "local" or "openai"
+        embedding_model: "all-MiniLM-L6-v2" # local model or "text-embedding-3-small" for OpenAI
+        models_dir: "./models"               # where to download/cache local models (only for local provider)
         threshold: 0.65
         candidates:
           - instance: "oh_home"

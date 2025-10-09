@@ -1,20 +1,35 @@
 import fs from 'node:fs';
+import { embeddingService } from '../embedding/embedding-service.mjs';
 
 function hasAnyKeyword(text, arr) {
   const t = text.toLowerCase();
   return arr.some(k => t.includes(String(k).toLowerCase()));
 }
 
-function scoreSemantic(text, candidates) {
-  // jednoduchá heuristika: počty zhôd príkladov (môžeš neskôr nahradiť embeddings)
-  const t = text.toLowerCase();
-  return candidates.map(c => {
-    const s = (c.examples || []).reduce((acc, ex) => acc + (t.includes(String(ex).toLowerCase()) ? 1 : 0), 0);
-    return { key: c.domain || c.instance, score: s / Math.max(1, (c.examples || []).length) };
-  });
+async function scoreSemantic(text, candidates, semanticConfig) {
+  if (!semanticConfig?.provider) {
+    // fallback to simple heuristic if no provider configured
+    const t = text.toLowerCase();
+    return candidates.map(c => {
+      const s = (c.examples || []).reduce((acc, ex) => acc + (t.includes(String(ex).toLowerCase()) ? 1 : 0), 0);
+      return { key: c.domain || c.instance, score: s / Math.max(1, (c.examples || []).length) };
+    });
+  }
+
+  try {
+    return await embeddingService.findSimilarCandidates(text, candidates, semanticConfig);
+  } catch (error) {
+    console.error('[domain-router] Embedding service error, falling back to simple matching:', error);
+    // fallback to simple heuristic
+    const t = text.toLowerCase();
+    return candidates.map(c => {
+      const s = (c.examples || []).reduce((acc, ex) => acc + (t.includes(String(ex).toLowerCase()) ? 1 : 0), 0);
+      return { key: c.domain || c.instance, score: s / Math.max(1, (c.examples || []).length) };
+    });
+  }
 }
 
-export function pickDomains(input, cfg, actor = null) {
+export async function pickDomains(input, cfg, actor = null) {
   const dr = cfg.domains_router || {};
   const text = String(input || '');
   const chosen = new Set();
@@ -42,7 +57,7 @@ export function pickDomains(input, cfg, actor = null) {
 
   // semantic fallback
   if (!chosen.size && dr.semantic?.enabled) {
-    const scores = scoreSemantic(text, dr.semantic.candidates || []);
+    const scores = await scoreSemantic(text, dr.semantic.candidates || [], dr.semantic);
     const best = scores.sort((a,b)=>b.score-a.score)[0];
     if (best && best.score >= (dr.semantic.threshold ?? 0.6)) chosen.add(best.key);
   }

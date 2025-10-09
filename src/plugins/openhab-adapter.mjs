@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import Database from 'better-sqlite3';
-import OpenAI from 'openai';
+import { embeddingService } from '../core/embedding/embedding-service.mjs';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -87,9 +87,8 @@ function normalize(vec) {
   return vec.map(v => v/n);
 }
 
-async function embedQuery(text, model) {
-  const r = await openai.embeddings.create({ model, input: text });
-  return normalize(r.data[0].embedding);
+async function embedQuery(text, semanticConfig) {
+  return await embeddingService.generateQueryEmbedding(text, semanticConfig);
 }
 
 function cosine(a, b) {
@@ -146,13 +145,13 @@ export async function handle(ctx) {
     if (!query) return { ok: false, error: 'query required' };
 
     // Prefer embeddings index, fallback na lexikon
-    if (instanceConfig?.semantic?.provider === 'openai') {
-      const model = instanceConfig?.semantic?.embedding_model || (process.env.EMBED_MODEL || 'text-embedding-3-small');
+    if (instanceConfig?.semantic?.provider) {
       try {
-        const qvec = await embedQuery(query, model);
+        const qvec = await embedQuery(query, instanceConfig.semantic);
         const hits = searchIndex(instancePath, instanceConfig, qvec, top_k);
         if (hits && hits.length) return { ok: true, items: hits };
       } catch (e) {
+        console.error('[openhab-adapter] Embedding query failed, falling back to lexicon:', e);
         // padni na lexikon
       }
     }

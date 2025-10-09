@@ -1,0 +1,59 @@
+# Kids Web Notes Lexicon - poznámky týkajúce sa detských web služieb
+
+items:
+  # Sieťové bezpečnostné pravidlá
+  - item: "security.blocked_sites"
+    names: ["blokované stránky", "blocked sites", "zakázané weby", "forbidden websites"]
+  
+  - item: "security.allowed_sites"
+    names: ["povolené stránky", "allowed sites", "bezpečné weby", "safe websites"]
+  
+  - item: "security.parental_control"
+    names: ["rodičovská kontrola", "parental control", "detská ochrana", "child protection"]
+  
+  # Časové obmedzenia
+  - item: "time.limits.daily"
+    names: ["denné limity", "daily limits", "časové obmedzenia", "time restrictions"]
+  
+  - item: "time.limits.weekend"
+    names: ["víkendové limity", "weekend limits", "víkend", "weekend"]
+  
+  - item: "time.schedule.allowed"
+    names: ["povolený čas", "allowed time", "časový rozvrh", "time schedule"]
+  
+  # Používateľské účty a zariadenia
+  - item: "users.kids.profiles"
+    names: ["detské profily", "kids profiles", "detské účty", "children accounts"]
+  
+  - item: "users.devices.registered"
+    names: ["registrované zariadenia", "registered devices", "detské zariadenia", "kids devices"]
+  
+  - item: "users.activity.history"
+    names: ["história aktivity", "activity history", "webová aktivita", "web activity"]
+  
+  # Kategórie a filtre
+  - item: "categories.educational"
+    names: ["vzdelávacie", "educational", "škola", "school", "učenie", "learning"]
+  
+  - item: "categories.entertainment"
+    names: ["zábava", "entertainment", "hry", "games", "videá", "videos"]
+  
+  - item: "categories.social"
+    names: ["sociálne siete", "social media", "chat", "komunikácia", "communication"]
+  
+  # Štatistiky a reporty
+  - item: "stats.usage.daily"
+    names: ["denné štatistiky", "daily stats", "denné použitie", "daily usage"]
+  
+  - item: "stats.top_sites"
+    names: ["top stránky", "top sites", "najnavštevovanejšie", "most visited"]
+  
+  - item: "stats.blocked.attempts"
+    names: ["pokusy o prístup", "access attempts", "blokované pokusy", "blocked attempts"]
+  
+  # Nastavenia a konfigurácia
+  - item: "config.router.settings"
+    names: ["nastavenia routera", "router settings", "sieťová konfigurácia", "network config"]
+  
+  - item: "config.dns.filters"
+    names: ["DNS filtre", "DNS filters", "DNS blokovanie", "DNS blocking"]

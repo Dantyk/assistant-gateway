@@ -1,0 +1,51 @@
+# Smarthome Notes Lexicon - poznámky týkajúce sa smart home
+
+items:
+  # OpenHAB položky a zariadenia
+  - item: "openhab.items.lights"
+    names: ["svetlá", "lights", "osvětlenie", "lighting", "žiarovky", "bulbs"]
+  
+  - item: "openhab.items.blinds"
+    names: ["rolety", "blinds", "žalúzie", "shutters", "clony", "window covers"]
+  
+  - item: "openhab.items.temperature"
+    names: ["teplota", "temperature", "teplomer", "thermometer", "tepelný senzor"]
+  
+  - item: "openhab.items.switches"
+    names: ["spínače", "switches", "zásuvky", "outlets", "vypínače"]
+    
+  - item: "openhab.items.sensors"
+    names: ["senzory", "sensors", "detektory", "detectors", "čidla"]
+  
+  # Scény a automatizácie
+  - item: "openhab.scenes.morning"
+    names: ["ranná scéna", "morning scene", "ráno", "morning", "ranné osvetlenie"]
+  
+  - item: "openhab.scenes.evening"
+    names: ["večerná scéna", "evening scene", "večer", "evening", "večerné svetlá"]
+  
+  - item: "openhab.scenes.sleep"
+    names: ["nočná scéna", "sleep scene", "spánok", "sleep", "vypnutie"]
+  
+  # Lokácie
+  - item: "location.home"
+    names: ["domov", "home", "doma", "at home", "obývačka", "living room"]
+  
+  - item: "location.cabin"
+    names: ["chata", "cabin", "chalupa", "cottage", "na chate", "at cabin"]
+  
+  - item: "location.bedroom"
+    names: ["spálňa", "bedroom", "spacia miestnosť", "sleeping room"]
+    
+  - item: "location.kitchen"
+    names: ["kuchyňa", "kitchen", "kuchynské svetlá", "kitchen lights"]
+  
+  # Poznámky o nastaveniach
+  - item: "settings.automation"
+    names: ["automatizácie", "automation", "automatické pravidlá", "automatic rules"]
+  
+  - item: "settings.schedule"
+    names: ["časový plán", "schedule", "časovač", "timer", "plánovač"]
+    
+  - item: "settings.preferences"
+    names: ["preferencie svetiel", "lighting preferences", "obľúbené nastavenia"]

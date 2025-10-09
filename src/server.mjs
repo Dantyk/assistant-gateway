@@ -188,13 +188,13 @@ async function runOneDomain({ userInput, domainName, instances }) {
 // ───────────────────────────────────────────────────────────────────────────────
 async function orchestrate(userInput, req) {
   const actor = resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
-  const domains = pickDomains(userInput, cfg, actor); // multi-target medzi doménami
+  const domains = await pickDomains(userInput, cfg, actor); // multi-target medzi doménami
 
   const tasks = domains.map(async (dname) => {
     const dcfg = (cfg.domains || []).find(x => x.name === dname);
     if (!dcfg || dcfg.enabled === false) return null;
 
-    const instances = pickInstancesForDomain(dcfg, userInput); // single alebo multi-target v doméne
+    const instances = await pickInstancesForDomain(dcfg, userInput); // single alebo multi-target v doméne
     const reply = await runOneDomain({ userInput, domainName: dname, instances });
     return { domain: dname, reply };
   });

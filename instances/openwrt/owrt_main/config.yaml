@@ -7,6 +7,14 @@ connection:
 
 instructions_file: "./instructions.md"
 
+semantic:
+  provider: "openai"
+  embedding_model: "text-embedding-3-small"
+  index_path: "./semantic.index.sqlite"
+
+lexicon:
+  file: "./lexicon.yaml"                # per-inštančný slovník
+
 ops:
   get:
     net_list: {}
@@ -15,6 +23,7 @@ ops:
     web_top:
       args:
         days: { type: integer, default: 1 }
+    semantic_map: {}                    # použije lexicon + index tejto inštancie
   set:
     net_block:
       args:

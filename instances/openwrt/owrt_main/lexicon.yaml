@@ -1,0 +1,40 @@
+# OpenWrt Lexicon - mapovanie pojmov pre semantic vyhľadávanie
+
+items:
+  # Sieťové zariadenia a funkcie
+  - item: "network.devices"
+    names: ["zariadenia", "devices", "pripojené zariadenia", "sieťové zariadenia"]
+  
+  - item: "network.blocked"
+    names: ["blokované", "blocked", "zablokované IP", "blocked devices"]
+  
+  - item: "network.status"  
+    names: ["stav siete", "network status", "sieť stav", "pripojenie"]
+  
+  - item: "web.statistics"
+    names: ["webové štatistiky", "web stats", "top stránky", "návštevy"]
+    
+  - item: "web.blocked"
+    names: ["blokované stránky", "blocked websites", "web filter", "parental control"]
+    
+  - item: "bandwidth.usage"
+    names: ["využitie pásma", "bandwidth", "dáta", "prenos", "spotreba"]
+    
+  - item: "firewall.rules"
+    names: ["firewall pravidlá", "firewall rules", "bezpečnosť", "pravidlá"]
+    
+  - item: "dhcp.clients"
+    names: ["DHCP klienti", "dhcp clients", "IP adresy", "pridelené IP"]
+    
+  - item: "wifi.settings"
+    names: ["wifi nastavenia", "wifi settings", "bezdrôtová sieť", "wireless"]
+    
+  - item: "router.config"
+    names: ["konfigurácia routera", "router config", "nastavenia routera"]
+
+  # Špecifické IP adresy a zariadenia (príklady)
+  - item: "device.192.168.40.188"
+    names: ["detské zariadenie", "kids device", "192.168.40.188"]
+    
+  - item: "device.admin"
+    names: ["admin zariadenie", "hlavný počítač", "admin device"]

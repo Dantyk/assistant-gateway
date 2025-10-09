@@ -5,9 +5,10 @@ connection:
 instructions_file: "./instructions.md"  # relatívne k priečinku inštancie
 
 semantic:
-  provider: "openai"
-  embedding_model: "text-embedding-3-small"
-  index_path: "./semantic.index.sqlite" # pri tejto inštancii
+  provider: "local"                      # or "openai" for OpenAI embeddings
+  embedding_model: "all-MiniLM-L6-v2"   # or "text-embedding-3-small" for OpenAI
+  index_path: "./semantic.index.sqlite"  # pri tejto inštancii
+  models_dir: "../../models"             # where to download/cache local models (only for local provider)
 
 lexicon:
   file: "./lexicon.yaml"                # per-inštančný slovník

@@ -3,6 +3,15 @@ connection:
   dsn: "file:./notes.db?mode=rwc"
   pragmas: { journal_mode: "WAL" }
 
+semantic:
+  provider: "local"
+  embedding_model: "all-MiniLM-L6-v2"
+  index_path: "./semantic.index.sqlite"
+  models_dir: "../../models"
+
+lexicon:
+  file: "./lexicon.yaml"
+
 table: "notes"
 columns:
   key: "key"
@@ -10,3 +19,13 @@ columns:
   tags: "tags"
   updated_at: "updated_at"
   expires_at: "expires_at"
+
+ops:
+  get:
+    notes_dump: {}
+    note_get: {}
+    notes_search: {}
+    semantic_map: {}                    # použije lexicon + index tejto inštancie
+  set:
+    note_set: {}
+    note_delete: {}

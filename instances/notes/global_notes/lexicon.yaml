@@ -1,0 +1,39 @@
+# Global Notes Lexicon - všeobecné poznámky a údaje
+
+items:
+  # Používateľské profily a preferencie
+  - item: "profile.user.preferences"
+    names: ["preferencie", "preferences", "nastavenia používateľa", "user settings"]
+  
+  - item: "profile.user.last_domain"
+    names: ["posledná doména", "last domain", "predchádzajúci profil", "previous profile"]
+  
+  - item: "profile.device.info"
+    names: ["info o zariadení", "device info", "zariadenie", "device"]
+  
+  # Systémové záznamy
+  - item: "system.config"
+    names: ["systémové nastavenia", "system config", "konfigurácia", "configuration"]
+    
+  - item: "system.logs"
+    names: ["systémové logy", "system logs", "záznamy", "logs"]
+    
+  - item: "system.status"
+    names: ["stav systému", "system status", "systém", "status"]
+  
+  # Všeobecné poznámky
+  - item: "notes.general"
+    names: ["všeobecné poznámky", "general notes", "poznámky", "notes"]
+    
+  - item: "notes.important"
+    names: ["dôležité poznámky", "important notes", "dôležité", "important"]
+    
+  - item: "notes.reminders"
+    names: ["pripomienky", "reminders", "upozornenia", "alerts"]
+    
+  # Používateľské dáta
+  - item: "user.history"
+    names: ["história používateľa", "user history", "história", "history"]
+    
+  - item: "user.activity"
+    names: ["aktivita používateľa", "user activity", "aktivita", "activity"]

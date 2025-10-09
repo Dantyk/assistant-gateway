@@ -2,8 +2,69 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
+import YAML from 'yaml';
+import { embeddingService } from '../core/embedding/embedding-service.mjs';
 
 function now() { return Math.floor(Date.now()/1000); }
+
+function loadLexicon(instPath, instCfg) {
+  const lxFile = instCfg?.lexicon?.file;
+  if (!lxFile) return [];
+  const abs = path.resolve(instPath, lxFile);
+  if (!fs.existsSync(abs)) return [];
+  const txt = fs.readFileSync(abs, 'utf8');
+  const data = YAML.parse(txt) || {};
+  return data.items || [];
+}
+
+function simpleSemanticMap(lex, query, topK = 5) {
+  const q = query.toLowerCase();
+  const scored = [];
+  for (const it of lex) {
+    const item = String(it.item);
+    const names = (it.names || []).map(s => String(s).toLowerCase());
+    let score = 0;
+    if (item.toLowerCase().includes(q)) score += 1;
+    for (const n of names) {
+      if (n.includes(q)) score += 0.8;
+    }
+    if (score > 0) scored.push({ item, score });
+  }
+  scored.sort((a,b) => b.score - a.score);
+  return scored.slice(0, topK);
+}
+
+function cosine(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length && i < b.length; i++) s += a[i]*b[i];
+  return s;
+}
+
+async function embedQuery(text, semanticConfig) {
+  return await embeddingService.generateQueryEmbedding(text, semanticConfig);
+}
+
+function searchIndex(instPath, instCfg, qvec, topK) {
+  const idxPath = path.resolve(instPath, instCfg?.semantic?.index_path || './semantic.index.sqlite');
+  if (!fs.existsSync(idxPath)) return null;
+  const db = new Database(idxPath, {});
+  try {
+    const rows = db.prepare(`SELECT item, text, vec_json FROM embeds`).all();
+    const scores = new Map(); // item -> max score
+    for (const r of rows) {
+      const v = JSON.parse(r.vec_json);
+      const s = cosine(qvec, v);
+      const prev = scores.get(r.item);
+      if (prev == null || s > prev) scores.set(r.item, s);
+    }
+    return Array.from(scores.entries())
+      .map(([item, score]) => ({ item, score }))
+      .sort((a,b)=>b.score-a.score)
+      .slice(0, topK);
+  } finally {
+    try { db.close(); } catch {}
+  }
+}
 
 function openDb(instancePath, instCfg) {
   const dsn = instCfg?.connection?.dsn || 'file:./notes.db?mode=rwc';
@@ -118,6 +179,27 @@ export async function handle(ctx) {
       if (!key) return err('key required');
       db.prepare(`DELETE FROM ${table} WHERE ${c.key}=?`).run(String(key));
       return ok({ deleted: String(key) });
+    }
+
+    if (op === 'semantic_map') {
+      const { query, top_k = 5 } = args || {};
+      if (!query) return err('query required');
+
+      // Prefer embeddings index, fallback na lexikon
+      if (instanceConfig?.semantic?.provider) {
+        try {
+          const qvec = await embedQuery(query, instanceConfig.semantic);
+          const hits = searchIndex(instancePath, instanceConfig, qvec, top_k);
+          if (hits && hits.length) return ok({ items: hits });
+        } catch (e) {
+          console.error('[notes-adapter] Embedding query failed, falling back to lexicon:', e);
+          // padni na lexikon
+        }
+      }
+
+      const lex = loadLexicon(instancePath, instanceConfig);
+      const items = simpleSemanticMap(lex, query, top_k);
+      return ok({ items });
     }
 
     return err(`unknown op: ${op}`);
