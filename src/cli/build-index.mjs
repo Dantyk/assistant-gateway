@@ -3,9 +3,16 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import Database from 'better-sqlite3';
 import { loadConfig, expandEnvInObject } from '../core/loader.mjs';
 import { embeddingService } from '../core/embedding/embedding-service.mjs';
+
+let Database = null;
+try {
+  const betterSqlite3 = await import('better-sqlite3');
+  Database = betterSqlite3.default;
+} catch (error) {
+  console.warn('WARNING: better-sqlite3 not available, indexes will not be built:', error.message);
+}
 
 function readYaml(fp) {
   const txt = fs.readFileSync(fp, 'utf8');
@@ -20,6 +27,7 @@ function normalize(vec) {
 }
 
 function ensureTables(db) {
+  if (!Database) throw new Error('better-sqlite3 not available');
   db.exec(`
     PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS embeds(
@@ -34,6 +42,7 @@ function ensureTables(db) {
 }
 
 function rebuildIndex(db, rows) {
+  if (!Database) throw new Error('better-sqlite3 not available');
   const ins = db.prepare(`INSERT INTO embeds(item,label,text,vec_json) VALUES(?,?,?,?)`);
   const tr = db.transaction((rows) => {
     db.prepare('DELETE FROM embeds').run();
@@ -63,6 +72,10 @@ function collectLabels(instPath, instCfg) {
 
 (async () => {
   try {
+    if (!Database) {
+      console.log('SQLite not available - will only validate embedding generation without creating indexes');
+    }
+    
     const cfg = loadConfig();
     const plugins = cfg.plugins || [];
     const semanticInstances = plugins.filter(p => p.type === 'openhab' || p.type === 'openwrt' || p.type === 'notes');
@@ -94,6 +107,15 @@ function collectLabels(instPath, instCfg) {
       }
 
       const texts = labels.map(l => l.text);
+      
+      if (!Database) {
+        console.log(`[${inst.id}] SQLite not available, generating embeddings only for validation`);
+        const vecs = await embeddingService.generateEmbeddings(texts, instCfg.semantic);
+        console.log(`[${inst.id}] embeddings validated → ${texts.length} texts processed`);
+        total += texts.length;
+        continue;
+      }
+
       const vecs = await embeddingService.generateEmbeddings(texts, instCfg.semantic);
       const rows = labels.map((l, i) => ({ ...l, vec: vecs[i] }));
 

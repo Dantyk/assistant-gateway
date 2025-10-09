@@ -43,7 +43,8 @@ async function downloadLocalModel(modelName, modelsDir = './models') {
     // 2. Save to modelPath
     // 3. Load the model
     
-    // For demonstration, we'll create a placeholder
+    // Create model directory and placeholder file
+    fs.mkdirSync(modelPath, { recursive: true });
     fs.writeFileSync(path.join(modelPath, 'model.json'), JSON.stringify({
       name: modelName,
       downloaded: new Date().toISOString(),
