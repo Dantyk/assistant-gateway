@@ -13,11 +13,32 @@ async function downloadLocalModel(modelName, modelsDir = './models') {
     return modelCache.get(modelName);
   }
 
-  const modelPath = path.resolve(modelsDir, modelName);
+  // Always resolve models directory relative to project root, not current working directory
+  let resolvedModelsDir;
+  if (path.isAbsolute(modelsDir)) {
+    resolvedModelsDir = modelsDir;
+  } else {
+    // Find project root (where package.json is located)
+    let currentDir = process.cwd();
+    while (currentDir !== path.dirname(currentDir)) {
+      if (fs.existsSync(path.join(currentDir, 'package.json'))) {
+        resolvedModelsDir = path.resolve(currentDir, modelsDir);
+        break;
+      }
+      currentDir = path.dirname(currentDir);
+    }
+    
+    // Fallback to current working directory if package.json not found
+    if (!resolvedModelsDir) {
+      resolvedModelsDir = path.resolve(modelsDir);
+    }
+  }
+
+  const modelPath = path.join(resolvedModelsDir, modelName);
   
   // Create models directory if it doesn't exist
-  if (!fs.existsSync(modelsDir)) {
-    fs.mkdirSync(modelsDir, { recursive: true });
+  if (!fs.existsSync(resolvedModelsDir)) {
+    fs.mkdirSync(resolvedModelsDir, { recursive: true });
   }
 
   let model;

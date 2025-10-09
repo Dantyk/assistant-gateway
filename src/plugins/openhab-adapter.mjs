@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import Database from 'better-sqlite3';
+import OpenAI from 'openai';
 import { embeddingService } from '../core/embedding/embedding-service.mjs';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });

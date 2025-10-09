@@ -75,14 +75,14 @@ semantic:
   provider: "local"
   embedding_model: "all-MiniLM-L6-v2"
   index_path: "./semantic.index.sqlite"
-  models_dir: "../../models"
+  models_dir: "./models"             # automatically resolved to project root
 
 lexicon:
   file: "./lexicon.yaml"
 
 ops:
   get:
-    semantic_map: {}                   # semantic search operation
+    semantic_map: {}                 # semantic search operation
 ```
 
 ## Model Download

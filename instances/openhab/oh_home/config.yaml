@@ -8,7 +8,7 @@ semantic:
   provider: "local"                      # or "openai" for OpenAI embeddings
   embedding_model: "all-MiniLM-L6-v2"   # or "text-embedding-3-small" for OpenAI
   index_path: "./semantic.index.sqlite"  # pri tejto inštancii
-  models_dir: "../../models"             # where to download/cache local models (only for local provider)
+  models_dir: "./models"                 # where to download/cache local models (will be resolved to project root)
 
 lexicon:
   file: "./lexicon.yaml"                # per-inštančný slovník
