@@ -6,11 +6,23 @@ domains_router:
   ask_if_ambiguous: true
   ambiguous_prompt: "Mám použiť profil *smarthome* alebo *kidsweb*?"
 
+  # Enhanced keyword/regex matching with unlimited domain support
   rules:
-    - if_any_keywords: ["router","sieť","kvóty","web","blokuj","deti","kids"]
-      domain: "kidsweb"
-    - if_any_keywords: ["svetlo","roleta","zásuvka","teplota","openhab","scéna"]
+    - if_any_keywords: ["svetlo","roleta","zásuvka","teplota","openhab","scéna","v obývačke","doma","na chate","automatizácia","scheduler","časovač"]
       domain: "smarthome"
+    - if_any_keywords: ["router","sieť","kvóty","web","blokuj","deti","kids","online","domény","prístup","reštrikcie","WiFi"]
+      domain: "kidsweb"
+    - if_any_keywords: ["server","firewall","VPN","backup","monitoring","logs","disk","CPU","RAM"]
+      domain: "network"
+    - if_regex: "\\b(svetl|žiarivk|lamp)\\w*\\b"
+      domain: "smarthome"
+    - if_regex: "\\b(dieťa|deti|child|kid)\\w*\\b"
+      domain: "kidsweb"
+    - if_regex: "\\b(server|admin|infra)\\w*\\b"
+      domain: "network"
+    # Special rules for multi-domain triggers
+    - if_any_keywords: ["všetky","všetko","celkovo","komplet","total","summary"]
+      domain: ["smarthome","kidsweb","network"]  # can return multiple domains
 
   semantic:
     enabled: true
@@ -20,9 +32,9 @@ domains_router:
     threshold: 0.62
     candidates:
       - domain: "smarthome"
-        examples: ["aká je teplota v obývačke","zapni svetlo v spálni","stav roliet"]
+        examples: ["aká je teplota v obývačke","zapni svetlo v spálni","stav roliet","automatická scéna"]
       - domain: "kidsweb"
-        examples: ["ukáž top domény","kto je online najviac","zablokuj 192.168.40.188"]
+        examples: ["ukáž top domény","kto je online najviac","zablokuj 192.168.40.188","prístupové práva"]
 
   learning:
     enabled: true
@@ -38,15 +50,11 @@ domains_router:
       semantic: 0.7
       last_used: 0.6
 
-  multi_target:
+  # Multi-domain configuration (replaces old multi_target)
+  multi_domain:
     enabled: true
-    detectors:
-      - domain: "smarthome"
-        keywords_any: ["svetlo","openhab","scéna","teplota","v obývačke","doma","na chate"]
-      - domain: "kidsweb"
-        keywords_any: ["kvóty","blokuj","top domény","kids","sieť","router"]
-    max_domains: 2
-    aggregation: "parallel"
+    max_domains: null     # unlimited domains (removes restriction)
+    strategy: "inclusive" # "exclusive" = first match only, "inclusive" = all matches
 
 # ── Domény ──
 domains:
@@ -58,11 +66,17 @@ domains:
     plugins: ["oh_home","oh_cabin","smarthome_notes"]   # ktoré inštancie môže táto doména použiť
     tool_prefixes: ["hab_","semantic_","get_","set_"]
 
-    router:                           # výber openHAB inštancie v rámci domény
+    router:                           # výber inštancie v rámci domény
       default_instance: "oh_home"
       ask_if_ambiguous: true
-      ambiguous_prompt: "Mám použiť *domov* alebo *chatu*?"
+      ambiguous_prompt: "Mám použiť *domov*, *chatu* alebo *poznámky*?"
       rules:
+        # Notes routing rules - FIRST PRIORITY
+        - if_any_keywords: ["poznámka","poznámky","note","notes","zoznam","list","ulož","uložené","zapamätaj","všetky"]
+          instance: "smarthome_notes"
+        - if_regex: "(?i)(zobraz|ukáž|všetk|zoznam).*(poznám|note)"
+          instance: "smarthome_notes"
+        # OpenHAB routing rules
         - if_any_keywords: ["chata","chalupa","cabin"]  # → oh_cabin
           instance: "oh_cabin"
         - if_regex: "(?i)na\\s+chate|na\\s+chalup(e|e)"
@@ -76,6 +90,8 @@ domains:
         models_dir: "./models"               # where to download/cache local models (only for local provider)
         threshold: 0.65
         candidates:
+          - instance: "smarthome_notes"
+            examples: ["poznámky","všetky poznámky","zobraz poznámky","zoznam poznámok","uložené"]
           - instance: "oh_home"
             examples: ["v obývačke","doma","v kuchyni","v spálni"]
           - instance: "oh_cabin"
@@ -121,14 +137,52 @@ domains:
       file: "domains/kidsweb.md"
     plugins: ["owrt_main","kidsweb_notes"]
     tool_prefixes: ["net_","quota_","web_"]
-    router:                             # zatiaľ len jedna inštancia
+    router:                             # výber inštancie v rámci domény
       default_instance: "owrt_main"
+      ask_if_ambiguous: true
+      ambiguous_prompt: "Mám použiť *router* alebo *poznámky*?"
+      rules:
+        # Notes routing rules - FIRST PRIORITY
+        - if_any_keywords: ["poznámka","poznámky","note","notes","zoznam","list","ulož","uložené","zapamätaj","všetky"]
+          instance: "kidsweb_notes"
+        - if_regex: "(?i)(zobraz|ukáž|všetk|zoznam).*(poznám|note)"
+          instance: "kidsweb_notes"
+        # OpenWrt remains default for network queries
+      semantic: 
+        enabled: true
+        provider: "local"
+        embedding_model: "all-MiniLM-L6-v2"
+        models_dir: "./models"
+        threshold: 0.65
+        candidates:
+          - instance: "kidsweb_notes"
+            examples: ["poznámky","všetky poznámky","zobraz poznámky","zoznam poznámok","uložené"]
+          - instance: "owrt_main"
+            examples: ["router","sieť","kvóty","blokuj","prístup","domény"]
+      learning: { enabled: false }
+    knowledge:
+      notes_instances: ["kidsweb_notes","global_notes"]
+      hydrate:
+        mode: "all"
+        max_bytes: 262144
+        inject_into_prompt: true
+        provide_to_tools: true
+
+  # Network Infrastructure (Server management, monitoring)
+  - name: "network"
+    enabled: true
+    instructions:
+      text: "Network infrastructure management domain for servers, monitoring, backups, and system administration."
+    plugins: ["global_notes"]
+    tool_prefixes: ["sys_","monitor_","admin_"]
+    router:
+      default_instance: "global_notes"
       ask_if_ambiguous: false
       rules: []
       semantic: { enabled: false }
       learning: { enabled: false }
     knowledge:
-      notes_instances: ["kidsweb_notes","global_notes"]
+      notes_instances: ["global_notes"]
       hydrate:
         mode: "all"
         max_bytes: 262144

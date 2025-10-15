@@ -26,6 +26,27 @@ items:
   
   - item: "openhab.scenes.sleep"
     names: ["nočná scéna", "sleep scene", "spánok", "sleep", "vypnutie"]
+
+  # Automatizácie a harmonogramy
+  - item: "automation.schedule"
+    names: ["automatizácia", "automation", "časový harmonogram", "schedule", "časovač", "timer"]
+    
+  - item: "automation.rules"  
+    names: ["pravidlá", "rules", "podmienky", "conditions", "ak-potom", "if-then"]
+    
+  - item: "automation.triggers"
+    names: ["spúšťače", "triggers", "udalosti", "events", "aktivátory"]
+
+  # Bezpečnosť a monitoring
+  - item: "security.devices"
+    names: ["bezpečnostné zariadenia", "security devices", "kamery", "cameras", "alarmy", "alarms"]
+    
+  - item: "security.monitoring"  
+    names: ["monitoring", "sledovanie", "dohľad", "surveillance", "pozorovanie"]
+
+  # Sieťové a systémové
+  - item: "network.automation"
+    names: ["sieťová automatizácia", "network automation", "sieťové pravidlá", "bandwidth control"]
   
   # Lokácie
   - item: "location.home"

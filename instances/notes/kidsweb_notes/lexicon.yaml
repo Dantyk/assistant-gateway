@@ -37,6 +37,30 @@ items:
   
   - item: "categories.entertainment"
     names: ["zábava", "entertainment", "hry", "games", "videá", "videos"]
+
+  # Prístupové obmedzenia a kontroly
+  - item: "access.restrictions"
+    names: ["prístupové obmedzenia", "access restrictions", "obmedzenia prístupu", "access control"]
+    
+  - item: "access.wifi_control"
+    names: ["WiFi kontrola", "WiFi control", "sieťový prístup", "network access", "internetové pripojenie"]
+    
+  - item: "access.time_based"
+    names: ["časové obmedzenia", "time-based restrictions", "časová kontrola", "scheduled access"]
+
+  # Monitoring a bezpečnosť
+  - item: "monitoring.safety"
+    names: ["bezpečnostný monitoring", "safety monitoring", "detská bezpečnosť", "child safety"]
+    
+  - item: "monitoring.activity"
+    names: ["sledovanie aktivity", "activity monitoring", "webová aktivita", "online activity"]
+
+  # Sieťové QoS a bandwidth
+  - item: "network.qos"
+    names: ["kvalita služby", "quality of service", "QoS", "sieťová priorita", "network priority"]
+    
+  - item: "network.bandwidth"
+    names: ["šírka pásma", "bandwidth", "rýchlosť internetu", "internet speed", "dátové limity"]
   
   - item: "categories.social"
     names: ["sociálne siete", "social media", "chat", "komunikácia", "communication"]

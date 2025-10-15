@@ -25,7 +25,11 @@ ops:
     notes_dump: {}
     note_get: {}
     notes_search: {}
+    notes_list: {}                      # zobrazenie poznámok pre používateľov z promptu
     semantic_map: {}                    # použije lexicon + index tejto inštancie
+    notes_semantic_search: {}           # kombinované vyhľadávanie: kategórie + obsah
+    migrate_notes_to_domain: {}         # migrácia poznámok do správnych domén
   set:
-    note_set: {}
+    note_set: {}                        # automatická kategorizácia pomocou semantic mappingu
+    smart_note_set: {}                  # inteligentné uloženie s domain routing
     note_delete: {}

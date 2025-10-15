@@ -33,25 +33,31 @@ export async function pickDomains(input, cfg, actor = null) {
   const dr = cfg.domains_router || {};
   const text = String(input || '');
   const chosen = new Set();
+  const isInclusive = dr.multi_domain?.strategy === "inclusive";
+  const maxDomains = dr.multi_domain?.max_domains;
 
-  // multi-target detectors
-  if (dr.multi_target?.enabled) {
-    const det = dr.multi_target.detectors || [];
-    for (const d of det) {
-      if (d.domain && hasAnyKeyword(text, d.keywords_any || [])) {
-        chosen.add(d.domain);
-      }
-      if (chosen.size >= (dr.multi_target.max_domains || 2)) break;
+  // Enhanced rules processing with multi-domain support
+  for (const r of (dr.rules || [])) {
+    let matched = false;
+    
+    if (r.if_any_keywords && hasAnyKeyword(text, r.if_any_keywords)) {
+      matched = true;
+    } else if (r.if_regex) {
+      try { 
+        if (new RegExp(r.if_regex).test(text)) matched = true; 
+      } catch {}
     }
-  }
 
-  // hard rules if still empty
-  if (!chosen.size) {
-    for (const r of (dr.rules || [])) {
-      if (r.if_any_keywords && hasAnyKeyword(text, r.if_any_keywords)) { chosen.add(r.domain); break; }
-      if (r.if_regex) {
-        try { if (new RegExp(r.if_regex).test(text)) { chosen.add(r.domain); break; } } catch {}
-      }
+    if (matched) {
+      // Support both single domain and array of domains
+      const domains = Array.isArray(r.domain) ? r.domain : [r.domain];
+      domains.forEach(d => chosen.add(d));
+      
+      // Stop after first match if exclusive strategy
+      if (!isInclusive) break;
+      
+      // Check max domains limit
+      if (maxDomains && chosen.size >= maxDomains) break;
     }
   }
 
