@@ -133,8 +133,13 @@ function buildCallToolDef() {
 // Chat pre 1 doménu (podľa vybraných inštancií) – nástroj: call_tool
 // ───────────────────────────────────────────────────────────────────────────────
 async function runOneDomain({ userInput, domainName, instances }) {
-  // Registruj len potrebné inštancie (dispatcher si načíta instances/*/*/config.yaml)
-  await initDispatcher(cfg, { onlyInstances: new Set(instances) });
+  // Get domain config to register ALL available plugins for this domain
+  const dcfg = (cfg.domains || []).find(x => x.name === domainName);
+  const domainPlugins = dcfg?.plugins || [];
+  
+  // Registruj všetky inštancie pre doménu (nie len vybrané routerom)
+  // Model môže potrebovať pristupovať k iným inštanciám (napr. global_notes)
+  await initDispatcher(cfg, { onlyInstances: new Set(domainPlugins) });
 
   // System prompt: doménové + inštančné inštrukcie (pre vybrané inštancie)
   const system = buildPromptForDomain(cfg, domainName, instances);
@@ -145,12 +150,19 @@ async function runOneDomain({ userInput, domainName, instances }) {
   ];
   const tools = buildCallToolDef();
 
+  // FORCE tool calling pre Notes queries
+  const needsToolCall = userInput.toLowerCase().includes('poznám') || 
+                        userInput.toLowerCase().includes('note') ||
+                        userInput.toLowerCase().includes('zoznam');
+  
+  console.log(`[DEBUG] User query: "${userInput}", needs tool call: ${needsToolCall}`);
+  
   // 1) prvé kolo – model si vyžiada tool-cally
   const r1 = await openai.chat.completions.create({
     model,
     messages,
     tools,
-    tool_choice: 'auto',
+    tool_choice: needsToolCall ? 'required' : 'auto',
     temperature: serverCfg.temperature ?? 0.2
   });
   const m1 = r1.choices?.[0]?.message;
@@ -160,13 +172,17 @@ async function runOneDomain({ userInput, domainName, instances }) {
 
   // 2) odošli výsledky nástrojov
   const calls = m1.tool_calls || [];
+  console.log(`[DEBUG] Tool calls received: ${calls.length}`);
+  
   if (calls.length) {
     for (const tc of calls) {
+      console.log(`[DEBUG] Tool call: ${tc.function?.name}, args: ${tc.function?.arguments}`);
       if (tc.type !== 'function' || tc.function?.name !== 'call_tool') continue;
       let args = {};
       try { args = JSON.parse(tc.function.arguments || '{}'); } catch {}
       // očakávame tvar: { plugin, instance, op, args }
       const out = await dispatchToolCall(args, cfg);
+      console.log(`[DEBUG] Tool result: ${JSON.stringify(out)}`);
       messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(out) });
     }
 
@@ -177,6 +193,15 @@ async function runOneDomain({ userInput, domainName, instances }) {
       temperature: serverCfg.temperature ?? 0.2
     });
     return r2.choices?.[0]?.message?.content || '';
+  }
+
+  // PROBLEM: model nepoužil tools aj keď mal
+  console.log(`[WARNING] Model did not use tools for query: "${userInput}"`);
+  console.log(`[WARNING] Model response: "${m1.content}"`);
+  
+  // Pre Notes operácie to je chyba
+  if (needsToolCall) {
+    return 'Chyba: Model nepoužil potrebné nástroje pre zobrazenie poznámok. Skúste znova.';
   }
 
   // bez toolov – priamo odpovedal

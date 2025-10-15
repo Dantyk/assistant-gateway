@@ -63,7 +63,7 @@ domains:
     enabled: true
     instructions:
       file: "domains/smarthome.md"
-    plugins: ["oh_home","oh_cabin","smarthome_notes"]   # ktoré inštancie môže táto doména použiť
+    plugins: ["oh_home","oh_cabin","smarthome_notes","global_notes"]   # ktoré inštancie môže táto doména použiť
     tool_prefixes: ["hab_","semantic_","get_","set_"]
 
     router:                           # výber inštancie v rámci domény
@@ -71,7 +71,12 @@ domains:
       ask_if_ambiguous: true
       ambiguous_prompt: "Mám použiť *domov*, *chatu* alebo *poznámky*?"
       rules:
-        # Notes routing rules - FIRST PRIORITY
+        # Global notes for "všetky zo všetkých domén" queries
+        - if_any_keywords: ["zo všetkých domén","všetkých domén","všetky zo všetkých","detailne vypísané"]
+          instance: "global_notes"
+        - if_regex: "(?i)všetk.*(zo|domén|všetkých)"
+          instance: "global_notes"
+        # SmartHome specific notes routing rules  
         - if_any_keywords: ["poznámka","poznámky","note","notes","zoznam","list","ulož","uložené","zapamätaj","všetky"]
           instance: "smarthome_notes"
         - if_regex: "(?i)(zobraz|ukáž|všetk|zoznam).*(poznám|note)"

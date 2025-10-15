@@ -1,5 +1,7 @@
 # Doména: Kids Web
 
+**KRITICKÉ PRAVIDLO: Pre AKÉKOĽVEK operácie s poznámkami MUSÍŠ VŽDY zavolať call_tool funkciu! NIKDY neodpovedaj bez volania tools pre poznámky!**
+
 - Cieľvý prehľad, kvóty, top domény + poznámky o detskej bezpečnosti a sieťových pravidlách.
 - **KĽÚČOVÉ: Pre zobrazenie poznámok VŽDY použij call_tool funkciu s plugin: "notes"!**
 - GET: `net_list`, `net_blocked`, `web_status`, `web_top {days}`.
