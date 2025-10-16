@@ -137,9 +137,11 @@ async function runOneDomain({ userInput, domainName, instances }) {
   const dcfg = (cfg.domains || []).find(x => x.name === domainName);
   const domainPlugins = dcfg?.plugins || [];
   
-  // Registruj všetky inštancie pre doménu (nie len vybrané routerom)
-  // Model môže potrebovať pristupovať k iným inštanciám (napr. global_notes)
-  await initDispatcher(cfg, { onlyInstances: new Set(domainPlugins) });
+  // ALWAYS include global_notes as a system-wide service available to all domains
+  const pluginsToRegister = new Set([...domainPlugins, 'global_notes']);
+  
+  // Registruj všetky inštancie pre doménu + global_notes
+  await initDispatcher(cfg, { onlyInstances: pluginsToRegister });
 
   // System prompt: doménové + inštančné inštrukcie (pre vybrané inštancie)
   const system = buildPromptForDomain(cfg, domainName, instances);

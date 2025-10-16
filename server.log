@@ -1,25 +1,45 @@
-node:events:495
-      throw er; // Unhandled 'error' event
-      ^
-
-Error: listen EADDRINUSE: address already in use :::7777
-    at Server.setupListenHandle [as _listen2] (node:net:1817:16)
-    at listenInCluster (node:net:1865:12)
-    at Server.listen (node:net:1953:7)
-    at Function.listen (/home/pi/assistant-gateway/node_modules/express/lib/application.js:635:24)
-    at file:///home/pi/assistant-gateway/src/server.mjs:232:20
-    at ModuleJob.run (node:internal/modules/esm/module_job:195:25)
-    at async ModuleLoader.import (node:internal/modules/esm/loader:337:24)
-    at async loadESM (node:internal/process/esm_loader:34:7)
-    at async handleMainPromise (node:internal/modules/run_main:106:12)
-Emitted 'error' event on Server instance at:
-    at emitErrorNT (node:net:1844:8)
-    at process.processTicksAndRejections (node:internal/process/task_queues:82:21) {
-  code: 'EADDRINUSE',
-  errno: -98,
-  syscall: 'listen',
-  address: '::',
-  port: 7777
-}
-
-Node.js v18.20.8
+Server beží na http://localhost:7777  model=gpt-4o-mini
+[0mGET / [36m302[0m 22.094 ms - 40[0m
+[0mGET /assistant/ [36m304[0m 13.864 ms - -[0m
+[0mGET /assistant/app.js?v=13 [36m304[0m 6.698 ms - -[0m
+[0mGET /assistant/boot.js [36m304[0m 5.139 ms - -[0m
+[0mGET /assistant/favicon.ico [36m304[0m 1.627 ms - -[0m
+[embedding] Loading cached model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[DEBUG] User query: "kolko je hodin", needs tool call: false
+[DEBUG] Tool calls received: 2
+[DEBUG] Tool call: call_tool, args: {"plugin": "notes", "instance": "global_notes", "op": "notes_list", "args": {}}
+[DEBUG] Tool result: {"ok":true,"items":[{"key":"lights.livingroom.brightness","preview":"nastavenie jasu svetla v obývačke na 75%","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"network.quota.kids","preview":"denná kvóta pre detské zariadenia 2GB","category":"domain.kidsweb","updated":"13. 10. 2025"},{"key":"general.shopping.list","preview":"mlieko, chlieb, maslo, jogurt","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"openhab.scene.evening","preview":"večerná scéna - stmavenie svetiel a zatvorenie roliet","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"temperature.bedroom","preview":"teplota v spálni je 22°C","category":"uncategorized","updated":"13. 10. 2025"},{"key":"router.bandwidth","preview":"šírka pásma pre detské zariadenia","category":"tag.notes","updated":"13. 10. 2025"},{"key":"shopping.reminder","preview":"kúpiť nové baterky do diaľkového ovládania","category":"uncategorized","updated":"13. 10. 2025"},{"key":"user.preferences.theme","preview":"dark mode settings","category":"tag.user","updated":"13. 10. 2025"},{"key":"system.config.backup","preview":"automatic backup configuration","category":"tag.notes","updated":"13. 10. 2025"},{"key":"reminder.meeting","preview":"important team meeting tomorrow","category":"uncategorized","updated":"13. 10. 2025"}],"total":10,"format":"summary"}
+[DEBUG] Tool call: call_tool, args: {"plugin": "notes", "instance": "global_notes", "op": "notes_list", "args": {"category": "smarthome"}}
+[DEBUG] Tool result: {"ok":true,"items":[{"key":"lights.livingroom.brightness","preview":"nastavenie jasu svetla v obývačke na 75%","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"general.shopping.list","preview":"mlieko, chlieb, maslo, jogurt","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"openhab.scene.evening","preview":"večerná scéna - stmavenie svetiel a zatvorenie roliet","category":"domain.smarthome","updated":"13. 10. 2025"}],"total":3,"format":"summary"}
+[0mPOST /assistant/api/command [32m200[0m 5013.226 ms - 207[0m
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[DEBUG] User query: "ake mas poznamky", needs tool call: false
+[DEBUG] Tool calls received: 1
+[DEBUG] Tool call: call_tool, args: {"plugin":"notes","instance":"global_notes","op":"notes_list","args":{}}
+[DEBUG] Tool result: {"ok":true,"items":[{"key":"lights.livingroom.brightness","preview":"nastavenie jasu svetla v obývačke na 75%","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"network.quota.kids","preview":"denná kvóta pre detské zariadenia 2GB","category":"domain.kidsweb","updated":"13. 10. 2025"},{"key":"general.shopping.list","preview":"mlieko, chlieb, maslo, jogurt","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"openhab.scene.evening","preview":"večerná scéna - stmavenie svetiel a zatvorenie roliet","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"temperature.bedroom","preview":"teplota v spálni je 22°C","category":"uncategorized","updated":"13. 10. 2025"},{"key":"router.bandwidth","preview":"šírka pásma pre detské zariadenia","category":"tag.notes","updated":"13. 10. 2025"},{"key":"shopping.reminder","preview":"kúpiť nové baterky do diaľkového ovládania","category":"uncategorized","updated":"13. 10. 2025"},{"key":"user.preferences.theme","preview":"dark mode settings","category":"tag.user","updated":"13. 10. 2025"},{"key":"system.config.backup","preview":"automatic backup configuration","category":"tag.notes","updated":"13. 10. 2025"},{"key":"reminder.meeting","preview":"important team meeting tomorrow","category":"uncategorized","updated":"13. 10. 2025"}],"total":10,"format":"summary"}
+[0mPOST /assistant/api/command [32m200[0m 7219.952 ms - 420[0m
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[DEBUG] User query: "vsetky poznamky", needs tool call: false
+[DEBUG] Tool calls received: 1
+[DEBUG] Tool call: call_tool, args: {"plugin":"notes","instance":"global_notes","op":"notes_list","args":{}}
+[DEBUG] Tool result: {"ok":true,"items":[{"key":"lights.livingroom.brightness","preview":"nastavenie jasu svetla v obývačke na 75%","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"network.quota.kids","preview":"denná kvóta pre detské zariadenia 2GB","category":"domain.kidsweb","updated":"13. 10. 2025"},{"key":"general.shopping.list","preview":"mlieko, chlieb, maslo, jogurt","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"openhab.scene.evening","preview":"večerná scéna - stmavenie svetiel a zatvorenie roliet","category":"domain.smarthome","updated":"13. 10. 2025"},{"key":"temperature.bedroom","preview":"teplota v spálni je 22°C","category":"uncategorized","updated":"13. 10. 2025"},{"key":"router.bandwidth","preview":"šírka pásma pre detské zariadenia","category":"tag.notes","updated":"13. 10. 2025"},{"key":"shopping.reminder","preview":"kúpiť nové baterky do diaľkového ovládania","category":"uncategorized","updated":"13. 10. 2025"},{"key":"user.preferences.theme","preview":"dark mode settings","category":"tag.user","updated":"13. 10. 2025"},{"key":"system.config.backup","preview":"automatic backup configuration","category":"tag.notes","updated":"13. 10. 2025"},{"key":"reminder.meeting","preview":"important team meeting tomorrow","category":"uncategorized","updated":"13. 10. 2025"}],"total":10,"format":"summary"}
+[0mPOST /assistant/api/command [32m200[0m 13895.555 ms - 809[0m
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[embedding] Generating embeddings with local model: all-MiniLM-L6-v2
+[DEBUG] User query: "este raz", needs tool call: false
+[DEBUG] Tool calls received: 0
+[WARNING] Model did not use tools for query: "este raz"
+[WARNING] Model response: "Môžeš prosím upresniť, čo konkrétne by si chcel zopakovať?"
+[0mPOST /assistant/api/command [32m200[0m 1203.027 ms - 99[0m
