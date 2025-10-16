@@ -67,19 +67,19 @@ domains:
     tool_prefixes: ["hab_","semantic_","get_","set_"]
 
     router:                           # výber inštancie v rámci domény
-      default_instance: "oh_home"
+      default_instance: "global_notes"  # Pre neurčité queries použije global_notes
       ask_if_ambiguous: true
       ambiguous_prompt: "Mám použiť *domov*, *chatu* alebo *poznámky*?"
       rules:
-        # Global notes for "všetky zo všetkých domén" queries
-        - if_any_keywords: ["zo všetkých domén","všetkých domén","všetky zo všetkých","detailne vypísané"]
+        # Global notes for "všetky poznámky" and multi-domain queries - HIGHER PRIORITY
+        - if_any_keywords: ["všetky poznámky","všetko","zo všetkých domén","všetkých domén","všetky zo všetkých","detailne vypísané","kompletný zoznam","celkovo"]
           instance: "global_notes"
-        - if_regex: "(?i)všetk.*(zo|domén|všetkých)"
+        - if_regex: "(?i)(všetk.*(poznám|note)|všetk.*(zo|domén|všetkých)|zobraz.*všetk.*poznám)"
           instance: "global_notes"
-        # SmartHome specific notes routing rules  
-        - if_any_keywords: ["poznámka","poznámky","note","notes","zoznam","list","ulož","uložené","zapamätaj","všetky"]
+        # SmartHome specific notes routing rules - NO "všetky" keyword to avoid conflicts  
+        - if_any_keywords: ["poznámka","poznámky","note","notes","zoznam","list","ulož","uložené","zapamätaj","smart","home","domov"]
           instance: "smarthome_notes"
-        - if_regex: "(?i)(zobraz|ukáž|všetk|zoznam).*(poznám|note)"
+        - if_regex: "(?i)(zobraz|ukáž|zoznam).*(poznám|note).*(smart|home|domov)"
           instance: "smarthome_notes"
         # OpenHAB routing rules
         - if_any_keywords: ["chata","chalupa","cabin"]  # → oh_cabin
@@ -140,17 +140,22 @@ domains:
     enabled: true
     instructions:
       file: "domains/kidsweb.md"
-    plugins: ["owrt_main","kidsweb_notes"]
+    plugins: ["owrt_main","kidsweb_notes","global_notes"]
     tool_prefixes: ["net_","quota_","web_"]
     router:                             # výber inštancie v rámci domény
       default_instance: "owrt_main"
       ask_if_ambiguous: true
       ambiguous_prompt: "Mám použiť *router* alebo *poznámky*?"
       rules:
-        # Notes routing rules - FIRST PRIORITY
-        - if_any_keywords: ["poznámka","poznámky","note","notes","zoznam","list","ulož","uložené","zapamätaj","všetky"]
+        # Global notes for "všetky poznámky" queries - HIGHER PRIORITY
+        - if_any_keywords: ["všetky poznámky","všetko","zo všetkých domén","všetkých domén","všetky zo všetkých","celkovo","kompletný zoznam"]
+          instance: "global_notes"
+        - if_regex: "(?i)(všetk.*(poznám|note)|zobraz.*všetk.*poznám)"
+          instance: "global_notes"
+        # KidsWeb specific notes routing rules
+        - if_any_keywords: ["poznámka","poznámky","note","notes","zoznam","list","ulož","uložené","zapamätaj","kids","web","deti"]
           instance: "kidsweb_notes"
-        - if_regex: "(?i)(zobraz|ukáž|všetk|zoznam).*(poznám|note)"
+        - if_regex: "(?i)(zobraz|ukáž|zoznam).*(poznám|note).*(kids|web|deti)"
           instance: "kidsweb_notes"
         # OpenWrt remains default for network queries
       semantic: 
