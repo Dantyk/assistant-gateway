@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 
+import { expandEnvInObject } from '../loader.mjs';
 import * as openhab from '../../plugins/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt-adapter.mjs';
 import * as notes from '../../plugins/notes-adapter.mjs';
@@ -22,7 +23,7 @@ function readInstanceConfig(instPath) {
   if (!fs.existsSync(cfgFile)) throw new Error(`Missing instance config: ${cfgFile}`);
   const txt = fs.readFileSync(cfgFile, 'utf8');
   const cfg = YAML.parse(txt) || {};
-  return cfg;
+  return expandEnvInObject(cfg); // Expand ENV variables
 }
 
 export async function initDispatcher(globalCfg, opts = {}) {

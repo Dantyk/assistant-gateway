@@ -2,57 +2,29 @@ instructions_root: "./prompts"
 
 # ── Router domén (vyberie, ktorú doménu použiť pri otázke) ──
 domains_router:
-  default_domain: "my-smarthome"
-  ask_if_ambiguous: true
-  ambiguous_prompt: "Mám použiť *smart home* alebo *intranet*?"
-
-  # Pravidlá smerovania domén (keywords → konverzačná téma)
-  rules:
-    # Smart Home (domov + chata)
-    - if_any_keywords: ["svetlo","roleta","zásuvka","teplota","openhab","scéna","v obývačke","doma","domov","chata","chalupa","automatizácia","scheduler","časovač"]
-      domain: "my-smarthome"
-    - if_regex: "\\b(svetl|žiarivk|lamp|roleta|zásuvk|chata|chalup)\\w*\\b"
-      domain: "my-smarthome"
-    # Intranet (kidsweb + standardweb)
-    - if_any_keywords: ["router","sieť","kvóty","web","blokuj","deti","kids","online","domény","prístup","reštrikcie","WiFi","internet"]
-      domain: "my-intranet"
-    - if_regex: "\\b(dieťa|deti|child|kid|router|sieť)\\w*\\b"
-      domain: "my-intranet"
-    # Špeciálne pravidlá pre multi-doménové triggery
-    - if_any_keywords: ["všetky","všetko","celkovo","komplet","total","summary"]
-      domain: ["my-smarthome","my-intranet"]
-
+  # AI-first stratégia: AI vždy určuje doménu na základe system_prompt.md
+  # Semantic slúži len ako "change detector" pre cache invalidation
   semantic:
     enabled: true
     provider: "local"
     embedding_model: "all-MiniLM-L6-v2"
     models_dir: "./models"
-    threshold: 0.62
-    candidates:
-      - domain: "my-smarthome"
-        examples: ["aká je teplota v obývačke","zapni svetlo v spálni doma","svetlo na chate","teplota v chate","stav roliet","automatická scéna"]
-      - domain: "my-intranet"
-        examples: ["ukáž top domény","kto je online najviac","zablokuj 192.168.40.188","prístupové práva","detský internet"]
+    threshold: 0.70
+    auto_extract_from_domains: true
 
+  # Learning - ukladanie poslednej domény pre každého aktéra
   learning:
     enabled: true
     actor_resolution:
       order: ["header.X-User-ID","cookie.user_id","header.X-Device-ID","ip"]
     notes:
-      instance: "global_notes"           # kde uložiť poslednú doménu
+      instance: "global_notes"
       key: "profile.${actor}.last_domain"
       ttl_days: 180
-    weights:
-      keyword: 1.0
-      regex: 0.9
-      semantic: 0.7
-      last_used: 0.6
-
-  # Multi-doménová konfigurácia (nahradza starý multi_target)
-  multi_domain:
-    enabled: true
-    max_domains: null     # neobmedzený počet domén
-    strategy: "inclusive" # "exclusive" = len prvá zhoda, "inclusive" = všetky zhody
+    strategy: "ai_with_cache"
+    cache_invalidation:
+      semantic_mismatch: true
+      confidence_threshold: 0.70
 
 # ── Domény ──
 # Doména = konverzačná téma spájajúca viacero inštancií pluginov
@@ -65,39 +37,19 @@ domains:
     plugins: ["oh_home", "oh_cabin"]   # Dve inštancie OpenHAB pluginu
     tool_prefixes: ["hab_","semantic_","get_","set_"]
 
-    router:                           # Výber inštancie v rámci domény
-      default_instance: "oh_home"
-      ask_if_ambiguous: true
-      ambiguous_prompt: "Mám použiť *domov* alebo *chatu*?"
-      rules:
-        # Poznámkové dotazy používajú global_notes (implicitne dostupný)
-        - if_any_keywords: ["poznámka","poznámky","note","notes","zoznam","list","ulož","uložené","zapamätaj"]
-          instance: "global_notes"
-        - if_regex: "(?i)(zobraz|ukáž|zoznam).*(poznám|note)"
-          instance: "global_notes"
-        # Chata-špecifické keywords
-        - if_any_keywords: ["chata","chalupa","cabin","na chate","v chate"]
-          instance: "oh_cabin"
-        - if_regex: "\\b(chata|chate|chalup)\\w*\\b"
-          instance: "oh_cabin"
+    router:
       semantic:
         enabled: true
-        provider: "local"                    # "local" alebo "openai"
-        embedding_model: "all-MiniLM-L6-v2" # lokálny model alebo "text-embedding-3-small" pre OpenAI
-        models_dir: "./models"               # kde sťahovať/cachovať lokálne modely (len pre local provider)
-        threshold: 0.65
-        candidates:
-          - instance: "global_notes"
-            examples: ["poznámky","všetky poznámky","zobraz poznámky","zoznam poznámok","uložené"]
-          - instance: "oh_home"
-            examples: ["v obývačke","doma","v kuchyni","v spálni","svetlo","rolety","teplota","domov"]
-          - instance: "oh_cabin"
-            examples: ["na chate","v chate","horná spálňa","chata","chalupa","cabin"]
-    knowledge:                         # doménová znalostná DB: NOTES → prompt + tools
-      notes_instances: ["global_notes"] # global_notes je implicitne dostupný pre všetky domény
+        provider: "local"
+        embedding_model: "all-MiniLM-L6-v2"
+        models_dir: "./models"
+        threshold: 0.70
+        auto_extract_from_instances: true
+    knowledge:
+      notes_instances: ["global_notes"]
       hydrate:
-        mode: "all"                    # načítaj celé notes (pri veľkých DB zváž prefixes)
-        max_bytes: 262144              # bezpečnostný strop ~256 kB na prompt
+        mode: "all"
+        max_bytes: 262144
         inject_into_prompt: true
         provide_to_tools: true
 
@@ -108,56 +60,16 @@ domains:
       file: "domains/my-intranet.md"
     plugins: ["kidsweb", "standardweb"]  # Dve inštancie OpenWrt pluginu
     tool_prefixes: ["net_","quota_","web_"]
-    router:                             # výber inštancie v rámci domény
-      default_instance: "kidsweb"
-      ask_if_ambiguous: true
-      ambiguous_prompt: "Mám použiť *detský internet* alebo *štandardný internet*?"
-      rules:
-        # Poznámkové dotazy vždy používajú global_notes (implicitne dostupný)
-        - if_any_keywords: ["poznámka","poznámky","note","notes","zoznam","list","ulož","uložené","zapamätaj","všetky"]
-          instance: "global_notes"
-        - if_regex: "(?i)(zobraz|ukáž|všetk|zoznam).*(poznám|note)"
-          instance: "global_notes"
-        # Detský internet špecifické
-        - if_any_keywords: ["deti","kids","detský","child","blokuj","kvóty","rodičovská kontrola"]
-          instance: "kidsweb"
-        - if_regex: "\\b(dieťa|deti|child|kid)\\w*\\b"
-          instance: "kidsweb"
+    router:
       semantic: 
         enabled: true
         provider: "local"
         embedding_model: "all-MiniLM-L6-v2"
         models_dir: "./models"
-        threshold: 0.65
-        candidates:
-          - instance: "global_notes"
-            examples: ["poznámky","všetky poznámky","zobraz poznámky","zoznam poznámok","uložené"]
-          - instance: "kidsweb"
-            examples: ["detský internet","deti online","zablokuj","kvóty","rodičovská kontrola"]
-          - instance: "standardweb"
-            examples: ["router","sieť","prístup","domény","internet","štandardný web"]
+        threshold: 0.70
+        auto_extract_from_instances: true
     knowledge:
-      notes_instances: ["global_notes"] # global_notes je implicitne dostupný pre všetky domény
-      hydrate:
-        mode: "all"
-        max_bytes: 262144
-        inject_into_prompt: true
-        provide_to_tools: true
-
-  # Sieťová infraštruktúra (správa serverov, monitoring) - DEPRECATED?
-  - name: "network"
-    enabled: false
-    instructions:
-      text: "Doména pre správu sieťovej infraštruktúry, serverov, monitorovanie, zálohy a systémovú administráciu."
-    plugins: []  # global_notes je implicitne dostupný pre všetky domény
-    tool_prefixes: ["sys_","monitor_","admin_"]
-    router:
-      default_instance: "global_notes"
-      ask_if_ambiguous: false
-      rules: []
-      semantic: { enabled: false }
-    knowledge:
-      notes_instances: ["global_notes"] # global_notes je implicitne dostupný pre všetky domény
+      notes_instances: ["global_notes"]
       hydrate:
         mode: "all"
         max_bytes: 262144

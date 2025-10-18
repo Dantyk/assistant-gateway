@@ -1,8 +1,13 @@
 connection:
+  # HTTP pripojenie pre kidsweb CGI skripty
+  http:
+    base_url: "http://${OPENWRT_HOST}"
+    timeout_ms: 10000
+  # SSH pripojenie (fallback pre generické operácie)
   ssh:
-    host: "${OPENWRT_HOST}"   # napr. root@
+    host: "${OPENWRT_HOST}"
     user: "root"
-    key_path: "./ssh_key"          # súbor s privátnym kľúčom vedľa configu
+    key_path: "./ssh_key"
     timeout_ms: 20000
 
 instructions_file: "./instructions.md"
@@ -13,27 +18,56 @@ semantic:
   index_path: "./semantic.index.sqlite"
 
 lexicon:
-  file: "./lexicon.yaml"                # per-inštančný slovník
+  file: "./lexicon.yaml"
 
 ops:
   get:
-    net_list: {}
-    net_blocked: {}
-    web_status: {}
-    web_top:
+    # Kidsweb-špecifické HTTP operácie
+    kids_report:
       args:
-        days: { type: integer, default: 1 }
-    semantic_map: {}                    # použije lexicon + index tejto inštancie
+        n: { type: integer, default: 10 }
+    kids_report_ip:
+      args:
+        ip: { type: string, pattern: "^(?:\\d{1,3}\\.){3}\\d{1,3}$" }
+    
+    # Generické OpenWrt operácie (cez SSH)
+    system_info: {}
+    network_interface_status:
+      args:
+        interface: { type: string, default: "lan" }
+    uci_show:
+      args:
+        section: { type: string }
+    uci_get:
+      args:
+        path: { type: string }
+    opkg_list: {}
+    semantic_map: {}
+    
   set:
-    net_block:
+    # Kidsweb-špecifické HTTP operácie
+    kids_set_limit:
       args:
         ip: { type: string, pattern: "^(?:\\d{1,3}\\.){3}\\d{1,3}$" }
-    net_unblock:
+        minutes: { type: integer, minimum: 1 }
+    kids_set_default_limit:
+      args:
+        minutes: { type: integer, minimum: 1 }
+    kids_block:
       args:
         ip: { type: string, pattern: "^(?:\\d{1,3}\\.){3}\\d{1,3}$" }
-    web_enable: {}
-    web_disable: {}
-    quota_set_limit:
+    kids_unblock:
       args:
-        target: { type: string }
-        minutes: { type: integer, minimum: 0 }
+        ip: { type: string, pattern: "^(?:\\d{1,3}\\.){3}\\d{1,3}$" }
+    
+    # Generické OpenWrt operácie (cez SSH)
+    uci_set:
+      args:
+        path: { type: string }
+        value: { type: string }
+        section: { type: string }
+        service: { type: string }
+    opkg_update: {}
+    opkg_install:
+      args:
+        package: { type: string }

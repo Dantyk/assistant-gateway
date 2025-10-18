@@ -1,63 +1,138 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import yaml from 'js-yaml';
 import { embeddingService } from '../embedding/embedding-service.mjs';
 
-function hasAnyKeyword(text, arr) {
-  const t = text.toLowerCase();
-  return arr.some(k => t.includes(String(k).toLowerCase()));
-}
-
-async function pickSingle(domainCfg, input) {
-  const text = String(input || '');
-  const r = domainCfg.router || {};
-  for (const rule of (r.rules || [])) {
-    if (rule.if_any_keywords && hasAnyKeyword(text, rule.if_any_keywords)) return rule.instance;
-    if (rule.if_regex) {
-      try { if (new RegExp(rule.if_regex).test(text)) return rule.instance; } catch {}
-    }
-  }
-  // semantic fallback using embeddings
-  if (r.semantic?.enabled) {
+/**
+ * Auto-extract semantic candidates from instance configs/lexicons
+ */
+async function extractCandidatesFromInstances(domainCfg, cfg) {
+  const candidates = [];
+  
+  for (const pluginId of (domainCfg.plugins || [])) {
     try {
-      if (r.semantic?.provider) {
-        const scores = await embeddingService.findSimilarCandidates(text, r.semantic.candidates || [], r.semantic);
-        const best = scores.sort((a,b)=>b.score-a.score)[0];
-        if (best && best.score >= (r.semantic.threshold ?? 0.65)) return best.key;
-      } else {
-        // fallback to simple heuristic
-        const t = text.toLowerCase();
-        const cand = (r.semantic.candidates || [])
-          .map(c => {
-            const s = (c.examples || []).reduce((acc, ex) => acc + (t.includes(String(ex).toLowerCase()) ? 1 : 0), 0);
-            return { inst: c.instance, score: s / Math.max(1,(c.examples||[]).length) };
-          })
-          .sort((a,b)=>b.score-a.score)[0];
-        if (cand && cand.score >= (r.semantic.threshold ?? 0.65)) return cand.inst;
+      const pluginCfg = cfg.plugins?.find(p => p.id === pluginId);
+      if (!pluginCfg?.path) continue;
+      
+      const examples = [];
+      
+      // Try to load lexicon.yaml
+      const lexiconPath = path.join(pluginCfg.path, 'lexicon.yaml');
+      if (fs.existsSync(lexiconPath)) {
+        const lexicon = yaml.load(await fs.promises.readFile(lexiconPath, 'utf-8'));
+        
+        // Extract item names/labels as examples
+        if (lexicon?.items) {
+          for (const item of Object.values(lexicon.items)) {
+            if (item.label) examples.push(item.label);
+            if (item.location) examples.push(`${item.location}`);
+            if (item.tags) examples.push(...item.tags);
+          }
+        }
+        
+        // Extract locations
+        if (lexicon?.locations) {
+          examples.push(...Object.values(lexicon.locations));
+        }
       }
+      
+      // Try to load config.yaml for additional context
+      const configPath = path.join(pluginCfg.path, 'config.yaml');
+      if (fs.existsSync(configPath)) {
+        const config = yaml.load(await fs.promises.readFile(configPath, 'utf-8'));
+        
+        // Extract name/description
+        if (config?.name) examples.push(config.name);
+        if (config?.description) examples.push(config.description);
+      }
+      
+      // Try to load instructions.md
+      const instructionsPath = path.join(pluginCfg.path, 'instructions.md');
+      if (fs.existsSync(instructionsPath)) {
+        const instructions = await fs.promises.readFile(instructionsPath, 'utf-8');
+        
+        // Extract first paragraph as context
+        const firstPara = instructions.split('\n\n')[0]?.trim();
+        if (firstPara) examples.push(firstPara.slice(0, 100));
+      }
+      
+      if (examples.length > 0) {
+        candidates.push({
+          instance: pluginId,
+          examples: [...new Set(examples)].slice(0, 15) // Dedupe and limit
+        });
+      }
+      
     } catch (error) {
-      console.error('[instance-router] Embedding service error, falling back to simple matching:', error);
-      // fallback to simple heuristic
-      const t = text.toLowerCase();
-      const cand = (r.semantic.candidates || [])
-        .map(c => {
-          const s = (c.examples || []).reduce((acc, ex) => acc + (t.includes(String(ex).toLowerCase()) ? 1 : 0), 0);
-          return { inst: c.instance, score: s / Math.max(1,(c.examples||[]).length) };
-        })
-        .sort((a,b)=>b.score-a.score)[0];
-      if (cand && cand.score >= (r.semantic.threshold ?? 0.65)) return cand.inst;
+      console.warn(`[instance-router] Failed to extract candidates from ${pluginId}:`, error.message);
     }
   }
-  // learning hook: TODO
-  return r.default_instance;
+  
+  return candidates;
 }
 
-export async function pickInstancesForDomain(domainCfg, input) {
+/**
+ * Score candidates using semantic similarity
+ */
+async function scoreSemantic(text, candidates, semanticConfig) {
+  if (!semanticConfig?.provider) {
+    const t = text.toLowerCase();
+    return candidates.map(c => {
+      const s = (c.examples || []).reduce((acc, ex) => acc + (t.includes(String(ex).toLowerCase()) ? 1 : 0), 0);
+      return { key: c.instance, score: s / Math.max(1, (c.examples || []).length) };
+    });
+  }
+
+  try {
+    return await embeddingService.findSimilarCandidates(text, candidates, semanticConfig);
+  } catch (error) {
+    console.error('[instance-router] Embedding service error:', error);
+    const t = text.toLowerCase();
+    return candidates.map(c => {
+      const s = (c.examples || []).reduce((acc, ex) => acc + (t.includes(String(ex).toLowerCase()) ? 1 : 0), 0);
+      return { key: c.instance, score: s / Math.max(1, (c.examples || []).length) };
+    });
+  }
+}
+
+/**
+ * AI-first instance picker with semantic change detection
+ */
+async function pickSingle(domainCfg, cfg, input, cachedInstance = null) {
   const text = String(input || '');
   const r = domainCfg.router || {};
-  if (r.multi_target?.enabled) {
-    const selected = new Set();
-    for (const d of (r.multi_target.detectors || [])) {
-      if (d.instance && hasAnyKeyword(text, d.keywords_any || [])) selected.add(d.instance);
+  
+  // Step 1: Try cached instance
+  if (cachedInstance && r.semantic?.enabled) {
+    // Auto-extract candidates if needed
+    let candidates = r.semantic.candidates || [];
+    if (r.semantic.auto_extract_from_instances && candidates.length === 0) {
+      candidates = await extractCandidatesFromInstances(domainCfg, cfg);
     }
-    if (selected.size) return Array.from(selected);
+    
+    const scores = await scoreSemantic(text, candidates, r.semantic);
+    const best = scores.sort((a, b) => b.score - a.score)[0];
+    
+    const threshold = r.semantic.threshold ?? 0.70;
+    
+    // If semantic suggests different instance with high confidence, invalidate cache
+    if (best && best.key !== cachedInstance && best.score >= threshold) {
+      return null; // Let AI decide
+    }
+    
+    // Cache is still valid
+    return cachedInstance;
   }
-  return [await pickSingle(domainCfg, text)];
+  
+  // Step 2: No cache or cache invalidated - let AI decide
+  return null; // AI will decide via domain instructions
+}
+
+export async function pickInstancesForDomain(domainCfg, cfg, input, cachedInstance = null) {
+  const instance = await pickSingle(domainCfg, cfg, input, cachedInstance);
+  
+  // If null, AI needs to decide - return null to signal this
+  if (instance === null) return null;
+  
+  return [instance];
 }

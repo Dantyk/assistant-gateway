@@ -1,5 +1,6 @@
 // src/server.mjs
 import 'dotenv/config';
+import fs from 'node:fs';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -10,7 +11,7 @@ import OpenAI from 'openai';
 
 import { loadConfig } from './core/loader.mjs';
 import { initDispatcher, dispatchToolCall } from './core/exec/dispatcher.mjs';
-import { pickDomains } from './core/router/domain-router.mjs';
+import { pickDomains, saveDomainChoice } from './core/router/domain-router.mjs';
 import { pickInstancesForDomain } from './core/router/instance-router.mjs';
 import { buildPromptForDomain } from './core/prompt/prompt-builder.mjs';
 
@@ -157,8 +158,6 @@ async function runOneDomain({ userInput, domainName, instances }) {
                         userInput.toLowerCase().includes('note') ||
                         userInput.toLowerCase().includes('zoznam');
   
-  console.log(`[DEBUG] User query: "${userInput}", needs tool call: ${needsToolCall}`);
-  
   // 1) prvé kolo – model si vyžiada tool-cally
   const r1 = await openai.chat.completions.create({
     model,
@@ -174,19 +173,20 @@ async function runOneDomain({ userInput, domainName, instances }) {
 
   // 2) odošli výsledky nástrojov
   const calls = m1.tool_calls || [];
-  console.log(`[DEBUG] Tool calls received: ${calls.length}`);
   
   if (calls.length) {
+    console.log(`\n🔧 [TOOL CALLS] AI made ${calls.length} tool call(s):`);
     for (const tc of calls) {
-      console.log(`[DEBUG] Tool call: ${tc.function?.name}, args: ${tc.function?.arguments}`);
       if (tc.type !== 'function' || tc.function?.name !== 'call_tool') continue;
       let args = {};
       try { args = JSON.parse(tc.function.arguments || '{}'); } catch {}
       // očakávame tvar: { plugin, instance, op, args }
+      console.log(`  📞 call_tool(plugin="${args.plugin}", instance="${args.instance}", op="${args.op}", args=${JSON.stringify(args.args || {})})`);
       const out = await dispatchToolCall(args, cfg);
-      console.log(`[DEBUG] Tool result: ${JSON.stringify(out)}`);
+      console.log(`  ✅ Result: ${out.ok ? 'OK' : 'ERROR'} ${out.error ? `(${out.error})` : ''}`);
       messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(out) });
     }
+    console.log('');
 
     // 3) finálne kolo – model s odpoveďou
     const r2 = await openai.chat.completions.create({
@@ -197,11 +197,7 @@ async function runOneDomain({ userInput, domainName, instances }) {
     return r2.choices?.[0]?.message?.content || '';
   }
 
-  // PROBLEM: model nepoužil tools aj keď mal
-  console.log(`[WARNING] Model did not use tools for query: "${userInput}"`);
-  console.log(`[WARNING] Model response: "${m1.content}"`);
-  
-  // Pre Notes operácie to je chyba
+  // Model nepoužil tools - pre Notes operácie to je chyba
   if (needsToolCall) {
     return 'Chyba: Model nepoužil potrebné nástroje pre zobrazenie poznámok. Skúste znova.';
   }
@@ -214,24 +210,102 @@ async function runOneDomain({ userInput, domainName, instances }) {
 // Orchestrácia: výber domén (aj multi-target), výber inštancií, spustenie paralelne
 // ───────────────────────────────────────────────────────────────────────────────
 async function orchestrate(userInput, req) {
+  console.log(`\n🎯 [ORCHESTRATE] User input: "${userInput}"`);
   const actor = resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
-  const domains = await pickDomains(userInput, cfg, actor); // multi-target medzi doménami
+  console.log(`👤 [ORCHESTRATE] Actor: ${actor}`);
+  
+  // Get global_notes plugin for domain caching
+  await initDispatcher(cfg, { onlyInstances: ['global_notes'] });
+  const notesPlugin = global.__DISPATCHER__?.['global_notes'];
+  
+  // Try to pick domain (may return null if AI needs to decide)
+  let domains = await pickDomains(userInput, cfg, actor, notesPlugin);
+  console.log(`📂 [ORCHESTRATE] Picked domain(s): ${domains ? domains.map(d => d.name).join(', ') : 'null (AI will decide)'}`);
+
+  
+  // If router returns null, let AI decide via system prompt
+  if (domains === null) {
+    // Build system prompt with domain selection instructions
+    const systemPromptPath = './config/system_prompt.md';
+    let systemPrompt = '';
+    try {
+      systemPrompt = await fs.promises.readFile(systemPromptPath, 'utf-8');
+    } catch (error) {
+      console.warn('[orchestrate] Failed to load system_prompt.md:', error.message);
+    }
+    
+    // Get list of available domains
+    const validDomains = (cfg.domains || []).filter(d => d.enabled).map(d => d.name);
+    const domainList = validDomains.join(', ');
+    
+    // Ask AI to select domain
+    const domainSelectionMsg = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `Vyber doménu pre túto otázku: "${userInput}"\n\nDostupné domény: ${domainList}\n\nOdpovedz IBA názvom domény bez vysvetlenia (napr. "my-smarthome" alebo "my-intranet").` }
+    ];
+    
+    const aiDomainChoice = await openai.chat.completions.create({
+      model,
+      messages: domainSelectionMsg,
+      temperature: 0.1,
+      max_tokens: 30
+    });
+    
+    let selectedDomain = aiDomainChoice.choices?.[0]?.message?.content?.trim().toLowerCase();
+    
+    // Parse AI response - extract domain name from various formats
+    for (const domain of validDomains) {
+      if (selectedDomain.includes(domain)) {
+        selectedDomain = domain;
+        break;
+      }
+    }
+    
+    // Validate AI selection
+    if (selectedDomain && validDomains.includes(selectedDomain)) {
+      domains = [selectedDomain];
+      // Save AI's choice for future caching
+      await saveDomainChoice(actor, selectedDomain, cfg, notesPlugin);
+    } else {
+      console.warn(`[orchestrate] Invalid domain selected, using fallback: ${validDomains[0]}`);
+      domains = [validDomains[0]];
+    }
+  }
+  
+  // Ensure domains is always an array
+  if (!Array.isArray(domains)) {
+    domains = [domains].filter(Boolean);
+  }
 
   const tasks = domains.map(async (dname) => {
     const dcfg = (cfg.domains || []).find(x => x.name === dname);
     if (!dcfg || dcfg.enabled === false) return null;
 
-    const instances = await pickInstancesForDomain(dcfg, userInput); // single alebo multi-target v doméne
+    // Try to pick instances (may return null if AI needs to decide)
+    let instances = await pickInstancesForDomain(dcfg, cfg, userInput);
+    console.log(`🔍 [ORCHESTRATE] Domain "${dname}" → instances: ${instances ? instances.join(', ') : 'null (AI will decide)'}`);
+    
+    // If instance router returns null, use all plugins in domain (AI will decide)
+    if (instances === null) {
+      instances = dcfg.plugins || [];
+    }
+    
     const reply = await runOneDomain({ userInput, domainName: dname, instances });
     return { domain: dname, reply };
   });
 
   const results = (await Promise.all(tasks)).filter(Boolean);
 
+  console.log(`📊 [ORCHESTRATE] Results: ${results.length} domain(s) responded`);
+  
   if (!results.length) return 'Nenašiel som vhodnú doménu na spracovanie požiadavky.';
-  if (results.length === 1) return results[0].reply || '';
+  if (results.length === 1) {
+    console.log(`✅ [ORCHESTRATE] Final reply (${results[0].reply?.length || 0} chars)`);
+    return results[0].reply || '';
+  }
 
   // ak odpovedá viac domén, prehľadne rozdeľ
+  console.log(`✅ [ORCHESTRATE] Final reply (multi-domain, ${results.length} parts)`);
   return results
     .map(r => `### ${r.domain}\n\n${r.reply || '_bez odpovede_'}`)
     .join('\n\n');

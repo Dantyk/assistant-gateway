@@ -2,7 +2,7 @@
 // Spustí kontrolu závislostí a potom server
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -17,7 +17,8 @@ function run(cmd, args, env = {}) {
   try {
     await run('node', [path.join(__dirname, 'check-deps.mjs')]);
     console.log('✓ Dependencies OK');
-    await import(path.join(__dirname, '..', 'src', 'server.mjs'));
+    const serverPath = path.resolve(__dirname, '..', 'src', 'server.mjs');
+    await import(pathToFileURL(serverPath).href);
   } catch (e) {
     console.error('Startup failed:', e.message || e);
     process.exit(1);
