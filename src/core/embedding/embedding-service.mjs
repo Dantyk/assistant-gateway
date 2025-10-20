@@ -80,15 +80,27 @@ async function downloadLocalModel(modelName, modelsDir = './models') {
 }
 
 /**
- * Generate embeddings using local model
+ * Generate embeddings using local model with transformers.js
  */
 async function generateLocalEmbeddings(model, texts) {
-  // Placeholder for local embedding generation
-  // In a real implementation, you would use the actual model to generate embeddings
   console.log(`[embedding] Generating embeddings with local model: ${model.name}`);
   
-  // Return random embeddings as placeholder (384 dimensions typical for sentence transformers)
-  return texts.map(() => Array.from({ length: 384 }, () => Math.random() - 0.5));
+  // Lazy-load transformers.js
+  const { pipeline } = await import('@xenova/transformers');
+  
+  // Create or reuse pipeline for feature extraction
+  if (!model.pipeline) {
+    console.log(`[embedding] Loading transformers pipeline for: ${model.name}`);
+    model.pipeline = await pipeline('feature-extraction', `sentence-transformers/${model.name}`, {
+      cache_dir: model.path
+    });
+  }
+  
+  // Generate embeddings
+  const output = await model.pipeline(texts, { pooling: 'mean', normalize: true });
+  
+  // Convert to array format
+  return output.tolist();
 }
 
 /**

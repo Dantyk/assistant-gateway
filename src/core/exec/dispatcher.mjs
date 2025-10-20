@@ -72,7 +72,16 @@ export async function dispatchToolCall(args, globalCfg) {
   if (reg.type !== plugin) return { ok: false, error: `plugin mismatch: expected ${reg.type}, got ${plugin}` };
 
   if (!assertOpAllowed(reg.config, op)) {
-    return { ok: false, error: `operation not allowed by instance config: ${op}` };
+    const ops = reg.config?.ops || {};
+    const allowed = [
+      ...Object.keys(ops.get || {}),
+      ...Object.keys(ops.set || {}),
+    ];
+    return { 
+      ok: false, 
+      error: `operation not allowed by instance config: ${op}`,
+      hint: `Available operations: ${allowed.length ? allowed.join(', ') : 'none'}`
+    };
   }
 
   try {

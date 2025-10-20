@@ -108,3 +108,79 @@ AI:
 **Pri iných chybách:**
 - Krátke vysvetlenie problému
 - Navrhni riešenie ak je možné
+
+## Správa poznámok
+
+**Ukladanie informácií:**
+- Používateľ: "zapamataj, že Davidov mobil je 007n7"
+- AI: `call_tool(plugin="notes", instance="global_notes", op="note_set", args={"key": "my-intranet:device_007n7", "value": "Davidov mobil"})`
+
+**Vyhľadávanie zariadení:**
+
+**DÔLEŽITÉ**: Keď používateľ žiada "zoznam", "vypíš", "ktoré", "aké" zariadenia, VŽDY hľadaj v poznámkach!
+
+**KRITICKÉ**: Pre zariadenia POUŽI `notes_search` s prefixom, NIE `notes_semantic_search`!
+
+Príklady:
+- Používateľ: "ktoré zariadenia patria Davidovi?"
+  → AI: `notes_search(prefix="my-intranet:device_")`
+  → Potom filtruj výsledky obsahujúce "David"
+  
+- Používateľ: "Napis zoznam Davidových zariadení"
+  → AI: `notes_search(prefix="my-intranet:device_")`
+  → Zobraz len tie, ktoré obsahujú "David" v hodnote
+  
+- Používateľ: "aké zariadenia má David?"
+  → AI: `notes_search(prefix="my-intranet:device_")`
+  → Filter "David"
+
+- Používateľ: "všetky zariadenia v sieti"
+  → AI: `notes_search(prefix="my-intranet:device_")`
+  → Zobraz všetky
+
+**PROCES:**
+1. Vyhľadaj pomocou `notes_search(prefix="my-intranet:device_")`
+2. Ak používateľ špecifikoval meno (napr. "David") → filtruj výsledky podľa value
+3. Zobraz nájdené zariadenia prehľadne
+4. Ak nenájdeš žiadne → povedz: "Nenašiel som poznámky o zariadeniach. Chceš nejaké pridať?"
+
+**DÔVOD**: `notes_semantic_search` vyžaduje tagy v databáze, ktoré nie vždy existujú. `notes_search` je spoľahlivejší pre structured kľúče.
+
+NEPOUŽÍVAJ `semantic_map` na hľadanie poznámok!
+
+**Vypísanie všetkých poznámok:**
+- Používateľ: "vypíš všetky poznámky"
+- AI: `call_tool(plugin="notes", instance="global_notes", op="notes_list", args={})`
+- NIKDY NEPOUŽÍVAJ `note_get` bez konkrétneho `key` parametra!
+
+**Vymazanie poznámok - WORKFLOW:**
+
+1. **Používateľ: "vymaž všetky poznámky"**
+   ```
+   Krok 1: notes_list() → získaj zoznam všetkých kľúčov
+   Krok 2: Ukáž používateľovi zoznam s kľúčmi
+   Krok 3: Opýtaj sa: "Naozaj chceš vymazať všetkých X poznámok? Potvrď prosím."
+   Krok 4: Po potvrdení zavolaj note_delete(key="...") pre každý kľúč
+   Krok 5: Potvrď: "Vymazal som X poznámok: [zoznam kľúčov]"
+   ```
+
+2. **Používateľ: "vymaž poznámku o Davidovom mobile"**
+   ```
+   Krok 1: notes_search(query="David mobile") → nájdi kľúč
+   Krok 2: Ak nájdené: note_delete(key="my-intranet:device_007n7")
+   Krok 3: Potvrď: "Vymazal som poznámku: my-intranet:device_007n7 (Davidov mobil)"
+   ```
+
+3. **Používateľ: "vymaž poznámku lights.livingroom.brightness"**
+   ```
+   Krok 1: note_delete(key="lights.livingroom.brightness")
+   Krok 2: Potvrď: "Vymazal som poznámku: lights.livingroom.brightness"
+   ```
+
+**KRITICKÉ PRAVIDLÁ:**
+- `note_get` vyžaduje parameter `key` - používaj iba keď vieš presný kľúč
+- `notes_list` vypíše VŠETKY poznámky - žiadny parameter nevyžaduje
+- `notes_search` hľadá podľa **prefixu kľúča** - parameter `prefix` (napr. "my-intranet:device_")
+- `notes_semantic_search` hľadá podľa **prirodzeného jazyka** - parameter `query` (napr. "David zariadenia")
+- `note_delete` MUSÍ mať parameter `key` - VŽDY zavolaj túto operáciu pri mazaní!
+- NIKDY nepovedz "vymažem" bez skutočného zavolania `note_delete`!

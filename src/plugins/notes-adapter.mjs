@@ -4,6 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { embeddingService } from '../core/embedding/embedding-service.mjs';
+import { 
+  initVectorStore, 
+  upsertEmbedding, 
+  deleteEmbedding, 
+  vectorSearch,
+  reindexAllNotes,
+  getVectorStats
+} from '../core/vector/vector-store.mjs';
 
 function now() { return Math.floor(Date.now()/1000); }
 
@@ -199,6 +207,16 @@ export async function handle(ctx) {
   
   const db = openDb(instancePath, instanceConfig);
   const { table, c } = ensureSchema(db, instanceConfig);
+  
+  // Initialize vector store if vector search is enabled
+  let vectorDb = null;
+  const vectorConfig = instanceConfig?.semantic?.vector_search;
+  if (vectorConfig?.enabled) {
+    const vectorDbPath = path.resolve(instancePath, 'vectors.db');
+    const dimension = vectorConfig.dimension || 384;
+    vectorDb = initVectorStore(vectorDbPath, dimension);
+    console.log(`[notes-adapter] Vector store initialized: ${vectorDbPath} (dim=${dimension})`);
+  }
 
   const ok  = (payload)=>({ ok:true, ...payload });
   const err = (msg)=>({ ok:false, error:String(msg) });
@@ -257,6 +275,13 @@ export async function handle(ctx) {
           ${c.updated_at}=excluded.${c.updated_at},
           ${c.expires_at}=excluded.${c.expires_at}
       `).run(String(key), valueStr, tags, now(), exp);
+      
+      // Store vector embedding if vector search is enabled
+      if (vectorDb && instanceConfig?.semantic) {
+        const embeddingText = `${key} ${typeof value === 'string' ? value : JSON.stringify(value)}`;
+        await upsertEmbedding(vectorDb, key, embeddingText, instanceConfig.semantic);
+      }
+      
       return ok({ key, auto_tags: tags });
     }
 
@@ -372,6 +397,12 @@ export async function handle(ctx) {
       const key = args?.key;
       if (!key) return err('key required');
       db.prepare(`DELETE FROM ${table} WHERE ${c.key}=?`).run(String(key));
+      
+      // Delete vector embedding if vector search is enabled
+      if (vectorDb) {
+        deleteEmbedding(vectorDb, key);
+      }
+      
       return ok({ deleted: String(key) });
     }
 
@@ -387,15 +418,47 @@ export async function handle(ctx) {
       const { query, top_k = 10 } = args || {};
       if (!query) return err('query required');
 
-      // Kombinované vyhľadávanie: semantic kategórie + obsah databázy
+      const limit = Math.max(1, Math.min(100, top_k));
+      
+      // Use vector search if enabled
+      if (vectorDb && vectorConfig?.enabled && instanceConfig?.semantic) {
+        console.log(`[notes-adapter] Using vector search for: "${query}"`);
+        
+        const minScore = vectorConfig.min_score || 0.5;
+        const vectorResults = await vectorSearch(vectorDb, query, instanceConfig.semantic, limit, minScore);
+        
+        // Fetch full note data from notes database
+        const items = [];
+        for (const result of vectorResults) {
+          const row = db.prepare(`SELECT ${c.key} k, ${c.value} v, ${c.tags} t, ${c.updated_at} u
+                                  FROM ${table}
+                                  WHERE ${c.key} = ?
+                                  AND (${c.expires_at} IS NULL OR ${c.expires_at} > ?)`)
+                       .get(result.note_key, now());
+          
+          if (row) {
+            items.push({
+              key: row.k,
+              value: JSON.parse(row.v),
+              tags: row.t,
+              updated_at: row.u,
+              match_type: 'vector',
+              relevance: result.score
+            });
+          }
+        }
+        
+        return ok({ items, total: items.length, search_method: 'vector' });
+      }
+
+      // Fallback to legacy search (tag-based + content)
+      console.log(`[notes-adapter] Using legacy search for: "${query}"`);
       const results = [];
 
       // 1. Nájdi relevatné kategórie pomocí semantic mappingu
       const categories = await handleSemanticMap(instancePath, instanceConfig, query, 3);
       
       // 2. Vyhľadaj v databáze na základe kategórií a obsahu
-      const limit = Math.max(1, Math.min(100, top_k));
-      
       if (categories && categories.length > 0) {
         const categoryTags = categories.map(c => c.item.split('.')[0]).join('|');
         console.log(`[notes-adapter] Searching by categories: ${categoryTags}`);
@@ -452,7 +515,8 @@ export async function handle(ctx) {
       
       return ok({ 
         items: uniqueResults.slice(0, limit),
-        categories_found: categories?.map(c => c.item) || []
+        categories_found: categories?.map(c => c.item) || [],
+        search_method: 'legacy'
       });
     }
 
@@ -577,10 +641,38 @@ export async function handle(ctx) {
       }
     }
 
+    if (op === 'notes_reindex_vectors') {
+      if (!vectorDb) {
+        return err('Vector search not enabled in config');
+      }
+      
+      if (!instanceConfig?.semantic) {
+        return err('Semantic config required for vector indexing');
+      }
+      
+      console.log('[notes-adapter] Starting vector reindexing...');
+      const stats = await reindexAllNotes(vectorDb, db, table, instanceConfig.semantic);
+      
+      return ok({
+        message: 'Vector reindexing complete',
+        ...stats
+      });
+    }
+    
+    if (op === 'notes_vector_stats') {
+      if (!vectorDb) {
+        return err('Vector search not enabled');
+      }
+      
+      const stats = getVectorStats(vectorDb);
+      return ok(stats);
+    }
+
     return err(`unknown op: ${op}`);
   } catch (e) {
     return err(e?.message || e);
   } finally {
     try { db.close(); } catch {}
+    try { if (vectorDb) vectorDb.close(); } catch {}
   }
 }

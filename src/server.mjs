@@ -183,7 +183,12 @@ async function runOneDomain({ userInput, domainName, instances }) {
       // očakávame tvar: { plugin, instance, op, args }
       console.log(`  📞 call_tool(plugin="${args.plugin}", instance="${args.instance}", op="${args.op}", args=${JSON.stringify(args.args || {})})`);
       const out = await dispatchToolCall(args, cfg);
-      console.log(`  ✅ Result: ${out.ok ? 'OK' : 'ERROR'} ${out.error ? `(${out.error})` : ''}`);
+      if (out.ok) {
+        console.log(`  ✅ Result: OK`);
+      } else {
+        console.log(`  ❌ Result: ERROR - ${out.error}`);
+        if (out.hint) console.log(`     💡 Hint: ${out.hint}`);
+      }
       messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(out) });
     }
     console.log('');

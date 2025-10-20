@@ -1,0 +1,212 @@
+// src/core/vector/vector-store.mjs
+// Vector database store for semantic search
+
+import Database from 'better-sqlite3';
+import path from 'node:path';
+import fs from 'node:fs';
+import { embeddingService } from '../embedding/embedding-service.mjs';
+
+/**
+ * Initialize vector store database with embeddings table
+ */
+function initVectorStore(dbPath, dimension = 384) {
+  const db = new Database(dbPath);
+  
+  // Create embeddings table if not exists
+  db.prepare(`
+    CREATE TABLE IF NOT EXISTS embeddings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      note_key TEXT NOT NULL UNIQUE,
+      embedding_json TEXT NOT NULL,
+      text TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )
+  `).run();
+  
+  // Create index for faster lookups
+  db.prepare(`
+    CREATE INDEX IF NOT EXISTS idx_embeddings_note_key 
+    ON embeddings(note_key)
+  `).run();
+  
+  // Store config metadata
+  db.prepare(`
+    CREATE TABLE IF NOT EXISTS vector_config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )
+  `).run();
+  
+  // Store dimension and model info
+  db.prepare(`
+    INSERT OR REPLACE INTO vector_config (key, value) 
+    VALUES ('dimension', ?), ('initialized', datetime('now'))
+  `).run(String(dimension));
+  
+  return db;
+}
+
+/**
+ * Cosine similarity between two vectors
+ */
+function cosineSimilarity(a, b) {
+  let dotProduct = 0;
+  let normA = 0;
+  let normB = 0;
+  
+  for (let i = 0; i < a.length; i++) {
+    dotProduct += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  
+  return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+/**
+ * Add or update embedding for a note
+ */
+async function upsertEmbedding(db, noteKey, text, semanticConfig) {
+  try {
+    // Generate embedding
+    const embedding = await embeddingService.generateQueryEmbedding(text, semanticConfig);
+    
+    if (!embedding || embedding.length === 0) {
+      console.warn(`[vector-store] Failed to generate embedding for: ${noteKey}`);
+      return false;
+    }
+    
+    const embeddingJson = JSON.stringify(embedding);
+    const now = Math.floor(Date.now() / 1000);
+    
+    // Upsert embedding
+    db.prepare(`
+      INSERT INTO embeddings (note_key, embedding_json, text, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(note_key) DO UPDATE SET
+        embedding_json = excluded.embedding_json,
+        text = excluded.text,
+        updated_at = excluded.updated_at
+    `).run(noteKey, embeddingJson, text, now, now);
+    
+    console.log(`[vector-store] Embedding updated for: ${noteKey}`);
+    return true;
+  } catch (error) {
+    console.error(`[vector-store] Error upserting embedding for ${noteKey}:`, error.message);
+    return false;
+  }
+}
+
+/**
+ * Delete embedding for a note
+ */
+function deleteEmbedding(db, noteKey) {
+  db.prepare('DELETE FROM embeddings WHERE note_key = ?').run(noteKey);
+  console.log(`[vector-store] Embedding deleted for: ${noteKey}`);
+}
+
+/**
+ * Search for similar notes using vector similarity
+ */
+async function vectorSearch(db, queryText, semanticConfig, topK = 10, minScore = 0.5) {
+  try {
+    // Generate query embedding
+    const queryEmbedding = await embeddingService.generateQueryEmbedding(queryText, semanticConfig);
+    
+    if (!queryEmbedding || queryEmbedding.length === 0) {
+      console.warn('[vector-store] Failed to generate query embedding');
+      return [];
+    }
+    
+    // Get all embeddings from database
+    const rows = db.prepare('SELECT note_key, embedding_json, text FROM embeddings').all();
+    console.log(`[vector-store] Searching ${rows.length} embeddings for: "${queryText}" (minScore: ${minScore})`);
+    
+    // Calculate similarity scores
+    const results = [];
+    for (const row of rows) {
+      const embedding = JSON.parse(row.embedding_json);
+      const score = cosineSimilarity(queryEmbedding, embedding);
+      
+      console.log(`[vector-store]   ${row.note_key}: ${score.toFixed(4)}`);
+      
+      if (score >= minScore) {
+        results.push({
+          note_key: row.note_key,
+          text: row.text,
+          score: score
+        });
+      }
+    }
+    
+    console.log(`[vector-store] Found ${results.length} results above threshold ${minScore}`);
+    
+    // Sort by score descending and take top K
+    results.sort((a, b) => b.score - a.score);
+    return results.slice(0, topK);
+    
+  } catch (error) {
+    console.error('[vector-store] Vector search error:', error.message);
+    return [];
+  }
+}
+
+/**
+ * Reindex all notes from notes database
+ */
+async function reindexAllNotes(vectorDb, notesDb, notesTable, semanticConfig) {
+  console.log('[vector-store] Starting full reindex...');
+  
+  const startTime = Date.now();
+  let indexed = 0;
+  let failed = 0;
+  
+  // Get all notes
+  const notes = notesDb.prepare(`SELECT key, value FROM ${notesTable}`).all();
+  
+  for (const note of notes) {
+    try {
+      // Combine key and value for embedding text
+      const text = `${note.key} ${note.value}`;
+      const success = await upsertEmbedding(vectorDb, note.key, text, semanticConfig);
+      
+      if (success) {
+        indexed++;
+      } else {
+        failed++;
+      }
+    } catch (error) {
+      console.error(`[vector-store] Failed to index ${note.key}:`, error.message);
+      failed++;
+    }
+  }
+  
+  const duration = ((Date.now() - startTime) / 1000).toFixed(2);
+  console.log(`[vector-store] Reindex complete: ${indexed} indexed, ${failed} failed in ${duration}s`);
+  
+  return { indexed, failed, duration };
+}
+
+/**
+ * Get vector store stats
+ */
+function getVectorStats(db) {
+  const count = db.prepare('SELECT COUNT(*) as count FROM embeddings').get();
+  const config = db.prepare('SELECT key, value FROM vector_config').all();
+  
+  return {
+    total_embeddings: count.count,
+    config: Object.fromEntries(config.map(r => [r.key, r.value]))
+  };
+}
+
+export {
+  initVectorStore,
+  upsertEmbedding,
+  deleteEmbedding,
+  vectorSearch,
+  reindexAllNotes,
+  getVectorStats,
+  cosineSimilarity
+};

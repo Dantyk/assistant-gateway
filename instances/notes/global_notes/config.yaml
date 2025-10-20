@@ -4,10 +4,19 @@ connection:
   pragmas: { journal_mode: "WAL" }
 
 semantic:
-  provider: "local"
-  embedding_model: "all-MiniLM-L6-v2"
-  index_path: "./semantic.index.sqlite"
-  models_dir: "./models"
+  provider: "openai"                     # "local" (SQLite), "openai", "pinecone", "weaviate"
+  embedding_model: "text-embedding-3-small"  # OpenAI embedding model (1536 dimensions)
+  index_path: "./semantic.index.sqlite"  # Cesta k vector DB (pre SQLite)
+  models_dir: "./models"                 # Directory s embedding modelmi
+  
+  # Vector search konfigurácia
+  vector_search:
+    enabled: true                        # Povolí vector search namiesto tag-based search
+    dimension: 1536                      # Embedding dimension (text-embedding-3-small = 1536)
+    similarity_metric: "cosine"          # "cosine", "euclidean", "dot_product"
+    top_k: 10                            # Počet výsledkov
+    min_score: 0.5                       # Minimálna similarity score (0-1)
+    reindex_on_config_change: true       # Automaticky reindexuj pri zmene konfigurácie
 
 lexicon:
   file: "./lexicon.yaml"

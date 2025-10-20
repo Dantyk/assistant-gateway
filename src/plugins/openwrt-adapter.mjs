@@ -139,7 +139,7 @@ export async function handle(ctx) {
         const data = await httpGet(url, timeout);
         return { ok: true, data };
       } catch (err) {
-        return { ok: false, error: err.message };
+        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
       }
     }
     
@@ -151,7 +151,7 @@ export async function handle(ctx) {
         const data = await httpGet(url, timeout);
         return { ok: true, ip, data };
       } catch (err) {
-        return { ok: false, error: err.message };
+        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
       }
     }
     
@@ -164,7 +164,7 @@ export async function handle(ctx) {
         const data = await httpGet(url, timeout);
         return { ok: true, ip, minutes, data };
       } catch (err) {
-        return { ok: false, error: err.message };
+        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
       }
     }
     
@@ -176,7 +176,7 @@ export async function handle(ctx) {
         const data = await httpGet(url, timeout);
         return { ok: true, minutes, data };
       } catch (err) {
-        return { ok: false, error: err.message };
+        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
       }
     }
     
@@ -188,7 +188,7 @@ export async function handle(ctx) {
         const data = await httpGet(url, timeout);
         return { ok: true, ip, action: 'blocked', data };
       } catch (err) {
-        return { ok: false, error: err.message };
+        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
       }
     }
     
@@ -200,7 +200,7 @@ export async function handle(ctx) {
         const data = await httpGet(url, timeout);
         return { ok: true, ip, action: 'unblocked', data };
       } catch (err) {
-        return { ok: false, error: err.message };
+        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
       }
     }
   }
