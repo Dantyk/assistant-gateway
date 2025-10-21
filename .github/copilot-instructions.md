@@ -1,0 +1,291 @@
+# Assistant Gateway - AI Coding Agent Instructions
+
+## Core Principles
+
+### 1. Separation of Concerns
+**CRITICAL:** Components must be separated and handle ONLY their own responsibilities.
+- **Plugins** = Technology adapters (HOW to communicate)
+- **Instances** = Concrete configurations (WHAT specific devices/locations)
+- **Domains** = Conversational topics (ABOUT WHAT we're talking)
+- **Adapters** = Each adapter handles its specific operations, delegates generic ones
+
+**Never mix responsibilities:**
+- ❌ Don't put kidsweb-specific operations in openwrt-adapter
+- ❌ Don't hardcode instance-specific logic in generic plugins
+- ✅ Use delegation pattern for shared functionality
+- ✅ Export/import helpers for code reuse
+
+### 2. Language Convention
+**ALWAYS respond in the same language as the user's question/request.**
+- User writes in Slovak → respond in Slovak
+- User writes in English → respond in English
+- User writes in Czech → respond in Czech
+- This applies to: code comments, commit messages, documentation, and all responses
+
+## Architecture Overview
+
+This is an **AI-first home automation gateway** built on Node.js that routes natural language commands to smart home devices, routers, and knowledge bases via OpenAI Chat Completions with tool calling.
+
+**Critical 3-layer hierarchy:**
+1. **Domains** (`prompts/domains/`) - Conversational topics (e.g., "my-smarthome", "my-intranet")
+2. **Instances** (`instances/{plugin_type}/{instance_id}/`) - Concrete configurations (e.g., "oh_home", "kidsweb")
+3. **Plugins** (`src/plugins/`) - Technology adapters (e.g., openhab, openwrt, kidsweb, notes)
+
+**Key insight:** One domain can combine multiple instances of different plugin types. Example:
+- Domain `my-smarthome` → instances `oh_home` + `oh_cabin` (both openhab plugin)
+- Domain `my-intranet` → instances `kidsweb` + `standardweb` (both openwrt-based)
+
+## Critical Patterns
+
+### Plugin vs Instance Naming
+**ALWAYS use the `driver` field from instance config, NOT the plugin type:**
+- Instance `kidsweb` has `driver: kidsweb` → use plugin="kidsweb" in tool calls
+- Instance `standardweb` has `driver: openwrt` → use plugin="openwrt" in tool calls
+- Check `instances/{type}/{name}/config.yaml` for `driver:` field
+- If missing, falls back to plugin type from `assistant.config.yaml`
+
+**Common error:** AI calling `plugin="openwrt"` when it should be `plugin="kidsweb"` for kidsweb instance.
+
+### Adapter Delegation Pattern
+Specialized adapters extend generic ones:
+```javascript
+// kidsweb-adapter.mjs extends openwrt-adapter.mjs
+import { handle as handleOpenWrt, getSSH, runSSH } from './openwrt-adapter.mjs';
+
+// Handle kidsweb-specific ops (kids_*, quota_*, web_*, net_*)
+if (op === 'kids_report') { /* ... */ }
+
+// Delegate generic OpenWrt ops (uci_*, opkg_*, system_info)
+return handleOpenWrt(ctx);
+```
+
+**When creating new specialized adapters:**
+1. Import base adapter's `handle`, `getSSH`, `runSSH` functions
+2. Handle specific operations first
+3. Delegate to base adapter for generic operations
+4. Add to `ADAPTERS` registry in `src/core/exec/dispatcher.mjs`
+
+### Instance Configuration Convention
+**File naming:** `instances/{plugin_type}/{instance_id}/{instance_id}.md` (NOT `instructions.md`)
+- ✅ `instances/openwrt/kidsweb/kidsweb.md`
+- ❌ `instances/openwrt/kidsweb/instructions.md`
+
+**Config structure:**
+```yaml
+driver: kidsweb                    # Plugin to use (can differ from folder name)
+connection:                         # Protocol-specific (ssh, http, etc.)
+  ssh: { host, user, key_path }
+  http: { base_url, timeout_ms }
+instructions_file: "./kidsweb.md"  # Instance-specific AI instructions
+semantic:
+  provider: "openai"                # or "local"
+  embedding_model: "text-embedding-3-small"
+ops:                                # Operation whitelist
+  get: { op_name: { args: {...} } }
+  set: { op_name: { args: {...} } }
+```
+
+**CRITICAL:** `prompt-builder.mjs` reads `instructions_file` from `config.yaml`, NOT hardcoded `instructions.md`.
+- If you rename instruction files, update `instructions_file` in config.yaml
+- Prompt builder will fallback to `instructions.md` if config is missing
+
+### Vector Search Integration
+Notes plugin supports semantic search via SQLite + OpenAI embeddings:
+```yaml
+# instances/notes/global_notes/config.yaml
+vector_search:
+  enabled: true
+  dimension: 1536                   # text-embedding-3-small
+  min_score: 0.5
+```
+
+**Auto-embedding workflow:**
+1. `note_set` → generates embedding → stores in `vectors.db`
+2. `note_delete` → deletes embedding
+3. `notes_semantic_search` → uses cosine similarity when `enabled: true`
+4. `notes_reindex_vectors` → bulk regenerate all embeddings
+
+**Implementation:** `src/core/vector/vector-store.mjs` (208 lines)
+
+## Development Workflow
+
+### Running the Server
+```bash
+# Development (Raspberry Pi)
+ssh pi@192.168.1.195 "cd ~/assistant-gateway && node src/server.mjs"
+
+# Production (background with logging)
+ssh pi@192.168.1.195 "cd ~/assistant-gateway && nohup node src/server.mjs > server.log 2>&1 &"
+
+# Restart server
+ssh pi@192.168.1.195 "pkill -f 'node.*server.mjs'; sleep 2; cd ~/assistant-gateway && nohup node src/server.mjs > server.log 2>&1 &"
+```
+
+### Testing
+```bash
+# Test HTTP operations
+python3 test-api.py
+
+# Test vector search
+node test-vector-search.mjs
+
+# Test specific adapter
+bash test-kidsweb-adapter.sh
+
+# Test single command
+node test-single-command.mjs
+```
+
+### SSH Operations (OpenWrt)
+**Reliable SSH command pattern:**
+```bash
+ssh -o BatchMode=yes \
+    -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null \
+    -i <key_path> \
+    root@<host> '<command>'
+```
+
+**Exported utilities from openwrt-adapter.mjs:**
+```javascript
+export function getSSH(instanceConfig, instancePath) { /* builds SSH config */ }
+export async function runSSH({ host, user, keyPath, timeout }, cmd) { /* executes SSH */ }
+```
+
+### Error Handling Conventions
+**HTTP errors - ALWAYS include full context:**
+```javascript
+throw new Error(`HTTP ${method} ${fullUrl} failed: ${res.status} ${res.statusText}`);
+```
+
+**SSH errors - User-friendly messages:**
+- ❌ Don't show: "ECONNREFUSED", "BatchMode", technical stack traces
+- ✅ Do show: "Router nie je dostupný", "Čakanie na router vypršalo"
+
+**Validation errors - Include hints:**
+```javascript
+return { 
+  ok: false, 
+  error: `operation not allowed: ${op}`,
+  hint: `Available: ${allowed.join(', ')}`
+};
+```
+
+## File Organization
+
+### Key Entry Points
+- `src/server.mjs` - Express server + OpenAI orchestration (344 lines)
+- `src/core/exec/dispatcher.mjs` - Route tool calls to adapters (103 lines)
+- `src/core/router/domain-router.mjs` - Pick domains from user input
+- `src/core/router/instance-router.mjs` - Pick instances within domain
+- `src/core/prompt/prompt-builder.mjs` - Assemble system prompt from markdown files
+
+### Configuration Files
+- `assistant.config.yaml` - Global: domains, plugins, server settings
+- `instances/{type}/{id}/config.yaml` - Per-instance: connection, ops, semantic
+- `instances/{type}/{id}/{id}.md` - Per-instance AI instructions
+- `prompts/domains/{domain}.md` - Domain-level AI instructions
+
+### Adapter Patterns
+```
+src/plugins/
+├── openhab-adapter.mjs      # OpenHAB REST API
+├── openwrt-adapter.mjs      # Generic OpenWrt SSH (base)
+├── kidsweb-adapter.mjs      # Specialized OpenWrt (extends openwrt)
+├── notes-adapter.mjs        # SQLite notes + vector search
+└── README-openwrt.md        # Adapter development docs
+```
+
+## Common Tasks
+
+### Adding a New Operation to Existing Adapter
+1. Add handler in `src/plugins/{adapter}.mjs`
+2. Update `instances/{type}/{id}/config.yaml` ops section
+3. Document in `instances/{type}/{id}/{id}.md`
+4. Test with appropriate test script
+
+### Creating a New Specialized Adapter
+1. Create `src/plugins/{name}-adapter.mjs`
+2. Import base adapter: `import { handle as handleBase, ... } from './base-adapter.mjs'`
+3. Implement specific operations, delegate generic ones
+4. Register in `dispatcher.mjs` ADAPTERS object
+5. Update instances to use `driver: {name}`
+6. Create test script in root
+
+### Updating AI Instructions
+**3-level instruction hierarchy (all concatenated into system prompt):**
+1. **Domain instructions** (`prompts/domains/{domain}.md`) - Broad conversational context
+2. **Instance instructions** (`instances/{type}/{id}/{id}.md`) - Specific operations and examples
+3. **Plugin Info section** in instance instructions - Explicit tool call syntax:
+```markdown
+## Plugin Info
+- **Plugin typ**: `kidsweb`
+- **Instance ID**: `kidsweb`
+- **Volanie**: `call_tool(plugin="kidsweb", instance="kidsweb", op="...", args={...})`
+```
+
+### Debugging AI Tool Calls
+**Server logs show call details:**
+```
+🎯 [ORCHESTRATE] User input: "aktualizuj zoznam dostupnych balikov"
+🔧 [TOOL CALLS] AI made 1 tool call(s):
+  📞 call_tool(plugin="openwrt", instance="kidsweb", op="update_packages", args={})
+  ❌ Result: ERROR - plugin mismatch: expected kidsweb, got openwrt
+```
+
+**Common fixes:**
+1. Check instance `config.yaml` for correct `driver:` field
+2. Verify Plugin Info section in `{instance_id}.md` has correct plugin name
+3. Confirm operation is in `ops.get` or `ops.set` whitelist
+
+## Environment Variables
+```bash
+# Required
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-4o-mini
+
+# OpenHAB instances
+OPENHAB_HOME_TOKEN=...
+OPENHAB_HOME_BASE_URL=http://192.168.x.x:8080
+OPENHAB_CABIN_TOKEN=...
+OPENHAB_CABIN_BASE_URL=http://10.10.x.x:8080
+
+# OpenWrt
+OPENWRT_HOST=192.168.1.233
+
+# Server
+PORT=7777
+```
+
+## Security Patterns
+
+### Operations Requiring Confirmation
+**ALWAYS prompt user before executing:**
+- `uci_set` - Changes router config
+- `opkg_install` - Installs packages
+- `kids_block` / `kids_unblock` - Network blocking
+- `net_block` / `net_unblock` - IP blocking (192.168.40.x only)
+- `quota_reset` - Resets time quotas
+- `web_compact` - Deletes old data
+
+### IP Validation
+```javascript
+// kidsweb-adapter.mjs specific validation
+function ipAllowed(ip) {
+  return /^192\.168\.40\.\d{1,3}$/.test(ip);
+}
+```
+
+## Performance Notes
+- HTTP operations: ~100-300ms
+- SSH operations: ~500-1000ms (SSH overhead)
+- Vector search: ~730ms for reindexing 3 notes
+- OpenAI embedding API: Adds latency but reliable
+
+## References
+- Architecture deep-dive: `FINAL_ARCHITECTURE.md`
+- Recent refactoring: `REFACTORING_SUMMARY.md`
+- Vector search details: `VECTOR_SEARCH_SUMMARY.md`
+- Project structure: `PROJECT_STRUCTURE.md`
+- Generic OpenWrt patterns: `src/plugins/openwrt-adapter.md`

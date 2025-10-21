@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import YAML from 'yaml';
 
 function read(fp) { try { return fs.readFileSync(fp,'utf8'); } catch { return ''; } }
 function abs(base, rel) { return path.resolve(base, rel); }
@@ -16,7 +17,21 @@ export function buildPromptForDomain(cfg, domainName, instances) {
     if (!pin) continue;
     const pInstPath = pin.path;               // ./instances/openhab/oh_home
     const cfgPath = abs(process.cwd(), pInstPath);
-    const instrFile = path.join(cfgPath, 'instructions.md');
+    
+    // Read instance config to get instructions_file path
+    const configPath = path.join(cfgPath, 'config.yaml');
+    let instrFile = path.join(cfgPath, 'instructions.md'); // fallback
+    
+    try {
+      const configText = fs.readFileSync(configPath, 'utf8');
+      const instCfg = YAML.parse(configText);
+      if (instCfg?.instructions_file) {
+        instrFile = path.join(cfgPath, instCfg.instructions_file);
+      }
+    } catch (e) {
+      // If config.yaml doesn't exist or can't be parsed, use fallback
+    }
+    
     const md = read(instrFile).trim();
     if (md) instMds.push(md);
   }

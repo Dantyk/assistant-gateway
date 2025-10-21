@@ -89,7 +89,7 @@ plugins:
 
   # OpenWrt plugin inštancie
   - id: "kidsweb"
-    type: "openwrt"
+    type: "kidsweb"  # Špecializovaný adapter pre detský internet (rozširuje openwrt)
     path: "./instances/openwrt/kidsweb"
 
   - id: "standardweb"

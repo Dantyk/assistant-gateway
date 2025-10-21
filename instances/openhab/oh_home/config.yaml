@@ -2,7 +2,7 @@ connection:
   base_url: "${OPENHAB_HOME_BASE_URL}"
   token: "${OPENHAB_HOME_TOKEN}"        # alebo sem ulož priamo, ak nechceš .env
 
-instructions_file: "./instructions.md"  # relatívne k priečinku inštancie
+instructions_file: "./oh_home.md"  # relatívne k priečinku inštancie
 
 semantic:
   provider: "local"                      # or "openai" for OpenAI embeddings

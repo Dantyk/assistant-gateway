@@ -2,7 +2,7 @@ connection:
   base_url: "${OPENHAB_CABIN_BASE_URL}"
   token: "${OPENHAB_CABIN_TOKEN}"
 
-instructions_file: "./instructions.md"
+instructions_file: "./oh_cabin.md"
 
 semantic:
   provider: "openai"

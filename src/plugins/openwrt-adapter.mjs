@@ -1,4 +1,5 @@
 // src/plugins/openwrt-adapter.mjs
+// Generický OpenWrt adapter pre SSH operácie (uci, ubus, opkg)
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -8,36 +9,6 @@ import Database from 'better-sqlite3';
 import { embeddingService } from '../core/embedding/embedding-service.mjs';
 
 const pexec = promisify(execFile);
-
-// HTTP helper
-async function httpGet(url, timeoutMs = 10000) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  
-  try {
-    const response = await fetch(url, { 
-      signal: controller.signal,
-      headers: { 'Accept': 'application/json, text/plain, */*' }
-    });
-    clearTimeout(timeoutId);
-    
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
-    
-    const contentType = response.headers.get('content-type');
-    if (contentType && contentType.includes('application/json')) {
-      return await response.json();
-    }
-    return await response.text();
-  } catch (err) {
-    clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
-      throw new Error(`HTTP request timeout after ${timeoutMs}ms`);
-    }
-    throw err;
-  }
-}
 
 function loadLexicon(instPath, instCfg) {
   const lxFile = instCfg?.lexicon?.file;
@@ -98,18 +69,7 @@ function searchIndex(instPath, instCfg, qvec, topK) {
   }
 }
 
-function getSSH(cfg, instPath) {
-  const ssh = cfg?.connection?.ssh || {};
-  const host = ssh.host;
-  const user = ssh.user || 'root';
-  const keyPath = ssh.key_path ? path.resolve(instPath, ssh.key_path) : null;
-  const timeout = ssh.timeout_ms ?? 20000;
-  if (!host || !keyPath) throw new Error('openwrt: missing ssh.host or ssh.key_path');
-  if (!fs.existsSync(keyPath)) throw new Error(`openwrt: ssh key not found: ${keyPath}`);
-  return { host, user, keyPath, timeout };
-}
-
-async function runSSH({ host, user, keyPath, timeout }, cmd) {
+export async function runSSH({ host, user, keyPath, timeout }, cmd) {
   const args = [
     '-i', keyPath,
     '-o', 'StrictHostKeyChecking=no',
@@ -123,87 +83,21 @@ async function runSSH({ host, user, keyPath, timeout }, cmd) {
   return { stdout: (stdout || '').trim(), stderr: (stderr || '').trim() };
 }
 
+export function getSSH(instanceConfig, instancePath) {
+  const sshCfg = instanceConfig?.connection?.ssh;
+  if (!sshCfg) throw new Error('Missing SSH config');
+  const host = sshCfg.host;
+  const user = sshCfg.user || 'root';
+  const keyPath = path.resolve(instancePath, sshCfg.key_path || './ssh_key');
+  const timeout = sshCfg.timeout_ms || 30000;
+  if (!fs.existsSync(keyPath)) {
+    throw new Error(`SSH key not found: ${keyPath}`);
+  }
+  return { host, user, keyPath, timeout };
+}
+
 export async function handle(ctx) {
   const { instancePath, instanceConfig, op, args } = ctx;
-  
-  // HTTP-based kidsweb operácie
-  const httpCfg = instanceConfig?.connection?.http;
-  if (httpCfg && op.startsWith('kids_')) {
-    const baseUrl = httpCfg.base_url;
-    const timeout = httpCfg.timeout_ms || 10000;
-    
-    if (op === 'kids_report') {
-      const n = args?.n || 10;
-      const url = `${baseUrl}/cgi-bin/kidsreport.sh?format=json&n=${n}`;
-      try {
-        const data = await httpGet(url, timeout);
-        return { ok: true, data };
-      } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
-      }
-    }
-    
-    if (op === 'kids_report_ip') {
-      const ip = args?.ip;
-      if (!ip) return { ok: false, error: 'ip required' };
-      const url = `${baseUrl}/cgi-bin/kidsreport.sh?format=json&selip=${ip}`;
-      try {
-        const data = await httpGet(url, timeout);
-        return { ok: true, ip, data };
-      } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
-      }
-    }
-    
-    if (op === 'kids_set_limit') {
-      const ip = args?.ip;
-      const minutes = args?.minutes;
-      if (!ip || !minutes) return { ok: false, error: 'ip and minutes required' };
-      const url = `${baseUrl}/cgi-bin/kidsreport.sh?action=setlimit&ip=${ip}&limit=${minutes}`;
-      try {
-        const data = await httpGet(url, timeout);
-        return { ok: true, ip, minutes, data };
-      } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
-      }
-    }
-    
-    if (op === 'kids_set_default_limit') {
-      const minutes = args?.minutes;
-      if (!minutes) return { ok: false, error: 'minutes required' };
-      const url = `${baseUrl}/cgi-bin/kidsreport.sh?action=setlimit&ip=default&limit=${minutes}`;
-      try {
-        const data = await httpGet(url, timeout);
-        return { ok: true, minutes, data };
-      } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
-      }
-    }
-    
-    if (op === 'kids_block') {
-      const ip = args?.ip;
-      if (!ip) return { ok: false, error: 'ip required' };
-      const url = `${baseUrl}/cgi-bin/kidsreport.sh?action=block&ip=${ip}`;
-      try {
-        const data = await httpGet(url, timeout);
-        return { ok: true, ip, action: 'blocked', data };
-      } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
-      }
-    }
-    
-    if (op === 'kids_unblock') {
-      const ip = args?.ip;
-      if (!ip) return { ok: false, error: 'ip required' };
-      const url = `${baseUrl}/cgi-bin/kidsreport.sh?action=unblock&ip=${ip}`;
-      try {
-        const data = await httpGet(url, timeout);
-        return { ok: true, ip, action: 'unblocked', data };
-      } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
-      }
-    }
-  }
   
   // SSH-based generické OpenWrt operácie
   const ssh = getSSH(instanceConfig, instancePath);

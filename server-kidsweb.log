@@ -1,0 +1,30 @@
+Server beží na http://localhost:7777  model=gpt-4o-mini
+[0mGET /health [33m404[0m 7.752 ms - 145[0m
+[0mPOST /api/chat [33m400[0m 34.650 ms - 1036[0m
+SyntaxError: Unexpected token : in JSON at position 11
+    at JSON.parse (<anonymous>)
+    at parse (/home/pi/assistant-gateway/node_modules/body-parser/lib/types/json.js:92:19)
+    at /home/pi/assistant-gateway/node_modules/body-parser/lib/read.js:128:18
+    at AsyncResource.runInAsyncScope (node:async_hooks:203:9)
+    at invokeCallback (/home/pi/assistant-gateway/node_modules/raw-body/index.js:238:16)
+    at done (/home/pi/assistant-gateway/node_modules/raw-body/index.js:227:7)
+    at IncomingMessage.onEnd (/home/pi/assistant-gateway/node_modules/raw-body/index.js:287:7)
+    at IncomingMessage.emit (node:events:517:28)
+    at endReadableNT (node:internal/streams/readable:1400:12)
+    at process.processTicksAndRejections (node:internal/process/task_queues:82:21)
+[0mPOST /api/chat [33m404[0m 13.558 ms - 148[0m
+[0mPOST /api/chat [33m404[0m 2.877 ms - 148[0m
+[0mPOST /api/command [33m400[0m 6.778 ms - 26[0m
+
+🎯 [ORCHESTRATE] User input: "kids report top 3"
+👤 [ORCHESTRATE] Actor: ::ffff:127.0.0.1
+📂 [ORCHESTRATE] Picked domain(s): null (AI will decide)
+🔍 [ORCHESTRATE] Domain "my-intranet" → instances: null (AI will decide)
+
+🔧 [TOOL CALLS] AI made 1 tool call(s):
+  📞 call_tool(plugin="openwrt", instance="kidsweb", op="kids_report", args={})
+  ❌ Result: ERROR - plugin mismatch: expected kidsweb, got openwrt
+
+📊 [ORCHESTRATE] Results: 1 domain(s) responded
+✅ [ORCHESTRATE] Final reply (70 chars)
+[0mPOST /api/command [32m200[0m 2944.600 ms - 107[0m

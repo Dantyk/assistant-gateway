@@ -1,3 +1,5 @@
+driver: openwrt  # Používa generický openwrt-adapter.mjs
+
 connection:
   ssh:
     host: "${OPENWRT_HOST}"
@@ -5,7 +7,7 @@ connection:
     key_path: "./ssh_key"
     timeout_ms: 20000
 
-instructions_file: "./instructions.md"
+instructions_file: "./standardweb.md"
 
 semantic:
   provider: "openai"
