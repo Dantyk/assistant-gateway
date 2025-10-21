@@ -1,0 +1,21 @@
+connection:
+  base_url: "${OPENHAB_HOME_BASE_URL}"
+  token: "${OPENHAB_HOME_TOKEN}"        # alebo sem ulož priamo, ak nechceš .env
+
+instructions_file: "./oh_home.md"  # relatívne k priečinku inštancie
+
+semantic:
+  provider: "local"                      # or "openai" for OpenAI embeddings
+  embedding_model: "all-MiniLM-L6-v2"   # or "text-embedding-3-small" for OpenAI
+  index_path: "./semantic.index.sqlite"  # pri tejto inštancii
+  models_dir: "./models"                 # where to download/cache local models (will be resolved to project root)
+
+lexicon:
+  file: "./lexicon.yaml"                # per-inštančný slovník
+
+ops:
+  get:
+    hab_get_item: {}
+    semantic_map: {}                    # použije lexicon + index tejto inštancie
+  set:
+    hab_set_item: {}

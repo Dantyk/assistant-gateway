@@ -3,7 +3,7 @@
 ## Hlavné súbory
 
 ### Konfigurácia
-- `assistant.config.yaml` - hlavná konfigurácia systému (domény, routing, pluginy)
+- `config/assistant.yaml` - hlavná konfigurácia systému (domény, routing, pluginy)
 - `compose.yaml` - Docker compose konfigurácia
 - `Dockerfile` - Docker image pre produkciu
 - `package.json` - Node.js závislosti
@@ -18,11 +18,15 @@
 - `src/core/router/instance-router.mjs` - smerovanie na inštancie v rámci domény
 - `src/core/prompt/prompt-builder.mjs` - zostavenie promptov pre OpenAI
 - `src/core/embedding/embedding-service.mjs` - lokálne embeddings (all-MiniLM-L6-v2)
+- `src/core/vector/vector-store.mjs` - vector database store pre semantic search
 
-### Plugin adaptéry
-- `src/plugins/openhab-adapter.mjs` - OpenHAB REST API wrapper
-- `src/plugins/openwrt-adapter.mjs` - OpenWrt SSH/API wrapper
-- `src/plugins/notes-adapter.mjs` - SQLite notes databáza s semantic search
+### Plugin adaptéry (Generic)
+- `src/plugins/openhab/openhab-adapter.mjs` - OpenHAB REST API wrapper
+- `src/plugins/openwrt/openwrt-adapter.mjs` - OpenWrt SSH/API wrapper (base)
+- `src/plugins/notes/notes-adapter.mjs` - SQLite notes databáza s vector search
+
+### Instance-specific adaptéry
+- `src/instances/kidsweb/kidsweb-adapter.mjs` - Extends openwrt-adapter (kids controls)
 
 ### CLI nástroje
 - `src/cli/ask.mjs` - CLI rozhranie pre dotazy (alternatíva k Web UI)
@@ -34,57 +38,70 @@
 - `src/utils/logger.mjs` - logovanie
 - `src/utils/validate.mjs` - validácia konfigurácie
 
-## Doménové inštrukcie
+## Prompts (AI Instructions)
 
-Každá doména má vlastné markdown inštrukcie:
+### Doménové inštrukcie
 - `prompts/domains/my-smarthome.md` - Smart Home (domov + chata)
 - `prompts/domains/my-intranet.md` - Intranet (detský + štandardný web)
-- `config/system_prompt.md` - globálny systémový prompt
+- `prompts/system_prompt.md` - globálny systémový prompt
 
-## Plugin inštancie
+### Instance inštrukcie
+- `prompts/instances/kidsweb.md` - Kidsweb router (detský web)
+- `prompts/instances/standardweb.md` - Štandardný web router
+- `prompts/instances/oh_home.md` - OpenHAB domov
+- `prompts/instances/oh_cabin.md` - OpenHAB chata
+- `prompts/instances/global_notes.md` - Notes databáza
 
-### OpenHAB inštancie
-```
-instances/openhab/
-  oh_home/              # Domov
-    config.yaml         # Pripojenie, token, nastavenia
-    instructions.md     # Plugin-špecifické inštrukcie
-    lexicon.yaml        # Slovník items (mapovanie prirodzených názvov)
-    semantic.index.sqlite # Semantic index pre tento OpenHAB
-  oh_cabin/             # Chata
-    config.yaml
-    instructions.md
-    lexicon.yaml
-    semantic.index.sqlite
-```
+### Plugin dokumentácia
+- `prompts/plugins/openhab.md` - Generic OpenHAB plugin docs
+- `prompts/plugins/openwrt.md` - Generic OpenWrt plugin docs
+- `prompts/plugins/notes.md` - Notes plugin docs
 
-### OpenWrt inštancia
+## Konfigurácie (Technical Settings)
+
+### Hlavná konfigurácia
 ```
-instances/openwrt/
-  kidsweb/              # Detský router
-    config.yaml         # SSH pripojenie, tokeny
-    instructions.md
-    ssh.mjs             # SSH helper
-  standardweb/          # Štandardný router
-    config.yaml
-    instructions.md
-    ssh.mjs
+config/
+  assistant.yaml      # Domény, routing, global settings
+  instances/          # Per-instance configs
+    kidsweb.yaml      # Kidsweb router config
+    standardweb.yaml  # Standard router config
+    oh_home.yaml      # OpenHAB home config
+    oh_cabin.yaml     # OpenHAB cabin config
+    global_notes.yaml # Notes database config
 ```
 
-### Notes (globálne)
+### Konfiguračné súbory obsahujú:
+- `driver:` - Ktorý adapter použiť (napr. `kidsweb`, `openwrt`, `openhab`, `notes`)
+- `connection:` - SSH/HTTP/DB connection settings
+- `ops:` - Whitelist povolených operácií (get/set)
+- `semantic:` - Semantic search konfigurácia
+- `lexicon:` - Cesta k slovníku (pre mapovanie názvov)
+
+## Data & Secrets (Runtime & Credentials)
+
+### Data
 ```
-instances/notes/
-  global_notes/         # Jediná systémová databáza poznámok
-    config.yaml         # Konfigurácia notes pluginu
-    notes.db            # SQLite databáza (10 záznamov)
-    semantic.index.sqlite # Semantic index poznámok
+data/
+  instances/
+    notes.db          # SQLite notes database
+    vectors.db        # Vector embeddings database
+  server.log          # Server runtime log
 ```
 
-## Konfiguračné súbory
+### Secrets
+```
+secrets/
+  instances/
+    kidsweb_ssh_key       # SSH private key pre kidsweb
+    standardweb_ssh_key   # SSH private key pre standardweb
+```
 
-Každá inštancia má vlastnú konfiguráciu v `instances/{plugin_type}/{instance_id}/config.yaml`
-- Žiadne globálne plugin konfigurácie
-- Každá inštancia = vlastné tokeny, URL, SSH keys, špecifické nastavenia
+### Ignorované súbory (.gitignore)
+- `data/` - Runtime data (SQLite, logs)
+- `secrets/` - SSH keys, credentials
+- `models/` - Auto-downloaded ML models (~50MB)
+- `vecdb/` - Obsolete vector DB cache
 
 ## Web UI
 

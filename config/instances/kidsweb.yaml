@@ -9,7 +9,7 @@ connection:
   ssh:
     host: "${OPENWRT_HOST}"
     user: "root"
-    key_path: "./ssh_key"
+    key_path: "./secrets/instances/kidsweb_ssh_key"
     timeout_ms: 20000
 
 instructions_file: "./kidsweb.md"

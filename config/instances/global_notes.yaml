@@ -1,0 +1,45 @@
+driver: notes  # Uses notes adapter
+instructions_file: "./prompts/instances/global_notes.md"  # Instance-specific AI instructions
+connection:
+  dsn: "file:./notes.db?mode=rwc"  # Resolved to data/instances/ by adapter
+  pragmas: { journal_mode: "WAL" }
+
+semantic:
+  provider: "openai"                     # "local" (SQLite), "openai", "pinecone", "weaviate"
+  embedding_model: "text-embedding-3-small"  # OpenAI embedding model (1536 dimensions)
+  index_path: "./semantic.index.sqlite"  # Cesta k vector DB (pre SQLite)
+  models_dir: "./models"                 # Directory s embedding modelmi
+  
+  # Vector search konfigurácia
+  vector_search:
+    enabled: true                        # Povolí vector search namiesto tag-based search
+    dimension: 1536                      # Embedding dimension (text-embedding-3-small = 1536)
+    similarity_metric: "cosine"          # "cosine", "euclidean", "dot_product"
+    top_k: 10                            # Počet výsledkov
+    min_score: 0.5                       # Minimálna similarity score (0-1)
+    reindex_on_config_change: true       # Automaticky reindexuj pri zmene konfigurácie
+
+lexicon:
+  file: "./lexicon.yaml"
+
+table: "notes"
+columns:
+  key: "key"
+  value: "value"
+  tags: "tags"
+  updated_at: "updated_at"
+  expires_at: "expires_at"
+
+ops:
+  get:
+    notes_dump: {}
+    note_get: {}
+    notes_search: {}
+    notes_list: {}                      # zobrazenie poznámok pre používateľov z promptu
+    semantic_map: {}                    # použije lexicon + index tejto inštancie
+    notes_semantic_search: {}           # kombinované vyhľadávanie: kategórie + obsah
+    migrate_notes_to_domain: {}         # migrácia poznámok do správnych domén
+  set:
+    note_set: {}                        # automatická kategorizácia pomocou semantic mappingu
+    smart_note_set: {}                  # inteligentné uloženie s domain routing
+    note_delete: {}

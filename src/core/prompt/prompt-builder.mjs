@@ -15,23 +15,9 @@ export function buildPromptForDomain(cfg, domainName, instances) {
   for (const instId of (instances || [])) {
     const pin = (cfg.plugins || []).find(p => p.id === instId);
     if (!pin) continue;
-    const pInstPath = pin.path;               // ./instances/openhab/oh_home
-    const cfgPath = abs(process.cwd(), pInstPath);
     
-    // Read instance config to get instructions_file path
-    const configPath = path.join(cfgPath, 'config.yaml');
-    let instrFile = path.join(cfgPath, 'instructions.md'); // fallback
-    
-    try {
-      const configText = fs.readFileSync(configPath, 'utf8');
-      const instCfg = YAML.parse(configText);
-      if (instCfg?.instructions_file) {
-        instrFile = path.join(cfgPath, instCfg.instructions_file);
-      }
-    } catch (e) {
-      // If config.yaml doesn't exist or can't be parsed, use fallback
-    }
-    
+    // NEW: Instructions now in prompts/instances/{instId}.md
+    const instrFile = abs(process.cwd(), `prompts/instances/${instId}.md`);
     const md = read(instrFile).trim();
     if (md) instMds.push(md);
   }

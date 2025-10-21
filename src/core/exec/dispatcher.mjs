@@ -20,8 +20,9 @@ const REGISTRY = {
   // instanceId -> { id, type, path, config, adapter }
 };
 
-function readInstanceConfig(instPath) {
-  const cfgFile = path.join(instPath, 'config.yaml');
+function readInstanceConfig(instanceId) {
+  // NEW: Configs are now in config/instances/{instanceId}.yaml
+  const cfgFile = path.resolve(process.cwd(), `config/instances/${instanceId}.yaml`);
   if (!fs.existsSync(cfgFile)) throw new Error(`Missing instance config: ${cfgFile}`);
   const txt = fs.readFileSync(cfgFile, 'utf8');
   const cfg = YAML.parse(txt) || {};
@@ -31,18 +32,21 @@ function readInstanceConfig(instPath) {
 export async function initDispatcher(globalCfg, opts = {}) {
   const only = opts.onlyInstances ? new Set([...opts.onlyInstances]) : null;
   (globalCfg.plugins || []).forEach(p => {
-    if (!p?.id || !p?.type || !p?.path) return;
+    if (!p?.id || !p?.type) return;
     if (only && !only.has(p.id)) return;
 
-    const instPath = path.resolve(process.cwd(), p.path);
-    const adapter = ADAPTERS[p.type];
+    // NEW: Use driver from instance config, fallback to type
+    const instCfg = readInstanceConfig(p.id);
+    const driverName = instCfg.driver || p.type;
+    const adapter = ADAPTERS[driverName];
     if (!adapter) return; // neznámy typ
 
-    const instCfg = readInstanceConfig(instPath);
+    // NEW: Data/secrets paths now in data/instances and secrets/instances
+    const basePath = process.cwd();
     REGISTRY[p.id] = {
       id: p.id,
-      type: p.type,
-      path: instPath,
+      type: driverName,
+      path: basePath, // root path, adapters resolve specific paths
       config: instCfg,
       adapter,
     };

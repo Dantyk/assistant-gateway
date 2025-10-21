@@ -16,16 +16,41 @@ import { pickInstancesForDomain } from './core/router/instance-router.mjs';
 import { buildPromptForDomain } from './core/prompt/prompt-builder.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
+// Startup checks
+// ───────────────────────────────────────────────────────────────────────────────
+console.log('🔍 Checking prerequisites...');
+
+// Check OPENAI_API_KEY
+if (!process.env.OPENAI_API_KEY) {
+  console.error('❌ Chýba OPENAI_API_KEY v prostredí.');
+  process.exit(1);
+}
+console.log('✅ OPENAI_API_KEY configured');
+
+// Check configuration files
+const configPaths = [
+  './config/assistant.yaml',
+  './prompts/system_prompt.md',
+  './config/instances/global_notes.yaml',
+  './data/instances/notes.db'
+];
+for (const path of configPaths) {
+  if (!fs.existsSync(path)) {
+    console.warn(`⚠️  ${path} not found`);
+  } else {
+    console.log(`✅ ${path}`);
+  }
+}
+
+console.log('✅ Prerequisites check completed\n');
+
+// ───────────────────────────────────────────────────────────────────────────────
 // Konfigurácia & OpenAI
 // ───────────────────────────────────────────────────────────────────────────────
 const cfg = loadConfig();
 const serverCfg = cfg.server || {};
 const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
-if (!process.env.OPENAI_API_KEY) {
-  console.error('Chýba OPENAI_API_KEY v prostredí.');
-  process.exit(1);
-}
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -231,7 +256,7 @@ async function orchestrate(userInput, req) {
   // If router returns null, let AI decide via system prompt
   if (domains === null) {
     // Build system prompt with domain selection instructions
-    const systemPromptPath = './config/system_prompt.md';
+    const systemPromptPath = './prompts/system_prompt.md';
     let systemPrompt = '';
     try {
       systemPrompt = await fs.promises.readFile(systemPromptPath, 'utf-8');

@@ -1,5 +1,0 @@
-items:
-  - item: Living_Temperature
-    names: ["teplota v obývačke","obyvacka teplota","kolko je v obývačke"]
-  - item: Bedroom_Temperature
-    names: ["teplota v spálni","teplota spalna"]

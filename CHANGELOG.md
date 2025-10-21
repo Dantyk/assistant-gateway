@@ -6,7 +6,81 @@ Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2025-10-21] - Major Refactoring: Separation of Concerns
+
+### Added
+- **`prompts/instances/`** - Instance-specific AI instructions (*.md files)
+- **`prompts/plugins/`** - Generic plugin documentation
+- **`config/instances/`** - Instance configurations (*.yaml files)
+- **`data/instances/`** - Instance data files (notes.db, vectors.db)
+- **`secrets/instances/`** - SSH keys and sensitive credentials
+
+### Changed
+- **Directory Structure** - Complete separation of prompts, configs, and data:
+  * `instances/*/` → Split into `prompts/instances/`, `config/instances/`, `data/instances/`, `secrets/instances/`
+  * `assistant.config.yaml` → `config/assistant.yaml`
+  * Instructions now in `prompts/instances/{instance_id}.md` (e.g. `kidsweb.md`, `oh_home.md`)
+  * Configs now in `config/instances/{instance_id}.yaml`
+  * SSH keys now in `secrets/instances/{instance_id}_ssh_key`
+  * SQLite databases now in `data/instances/` (notes.db, vectors.db)
+
+- **`src/core/loader.mjs`** - Updated config search paths:
+  * Primary: `config/assistant.yaml`
+  * Fallback: `assistant.config.yaml`
+
+- **`src/core/prompt/prompt-builder.mjs`** - Simplified instruction loading:
+  * Reads from `prompts/instances/{instance_id}.md`
+  * Removed complex config.yaml parsing for instructions_file
+
+- **`src/core/exec/dispatcher.mjs`** - Refactored instance initialization:
+  * Reads configs from `config/instances/{instance_id}.yaml`
+  * Uses `driver` field from config (not folder-based inference)
+  * Base path = project root (adapters resolve specific paths)
+
+- **`src/plugins/notes/notes-adapter.mjs`** - Updated data paths:
+  * `notes.db` resolved to `data/instances/notes.db`
+  * `vectors.db` resolved to `data/instances/vectors.db`
+
+- **`config/instances/kidsweb.yaml`** - Updated SSH key path: `./secrets/instances/kidsweb_ssh_key`
+- **`config/instances/standardweb.yaml`** - Updated SSH key path: `./secrets/instances/standardweb_ssh_key`
+- **`config/instances/global_notes.yaml`** - Updated driver: `notes` (not `sqlite`)
+
+### Removed
+- **`instances/`** - Old directory structure removed after migration
+- **`assistant.config.yaml`** - Moved to `config/assistant.yaml` (old file kept as fallback)
+
+### Architecture Impact
+- **3-layer separation achieved:**
+  1. **Prompts** = AI instructions (WHAT to do)
+  2. **Configs** = Technical settings (HOW to connect)
+  3. **Data/Secrets** = Runtime state and credentials
+
+- **Benefits:**
+  * Clear separation of concerns
+  * Easier to version control (prompts/configs) vs ignore (data/secrets)
+  * Scalable structure for multi-instance deployments
+  * Simplified adapter logic (no path inference from folder structure)
+
+---
+
 ## [2025-10-21] - Final Cleanup: Remove Empty Dirs & Consolidate Kidsweb
+
+### Added
+- **`src/server.mjs`** - Startup prerequisites check:
+  - ✅ OPENAI_API_KEY configured
+  - ✅ Configuration files existence (assistant.config.yaml, system_prompt.md, etc.)
+  - Zobrazuje sa pri každom štarte servera
+- **`instances/openwrt/kidsweb/kidsweb.md`** - Rozšírená sekcia "Mapovanie zariadení na používateľov"
+  - **KRITICKÉ:** Hostname v poznámkach ≠ hostname v net_list (dynamické prideľovanie IP)
+  - **POVINNÉ:** Pri otázkach o spotrebe VŽDY zavolať `quota_status` (nie len notes_search + net_list)
+  - Workflow pre otázky typu "Davidove zariadenia", "koľko času má David?", "spotreba internetu"
+  - Správne použitie notes_search + net_list + **quota_status** + párovanie všetkých troch zdrojov
+  - Ukladanie IP adries do poznámok: `device_ip_<hostname>` pre statické mapovanie
+  - Detekcia offline zariadení (hostname nie je v net_list)
+  - Príklady ✅ SPRÁVNE vs ❌ NESPRÁVNE odpovede
+  - **Opravuje:** 
+    * Nesprávne párovanie zariadení (napr. Galaxy-A21s vs DESKTOP-SV2363V na rovnakej IP)
+    * AI hovorí "potrebujem získať štatistiky" ale ich nezíska → musí zavolať quota_status
 
 ### Changed
 - **`kidsweb-adapter.mjs`** - Konečné umiestnenie: `src/instances/kidsweb/`
@@ -26,6 +100,13 @@ Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Import paths** - Aktualizované po finálnom presune kidsweb:
   - `dispatcher.mjs`: `../../../instances/openwrt/kidsweb-plugin/` → `../../instances/kidsweb/`
   - `kidsweb-adapter.mjs`: `../../../src/plugins/openwrt/` → `../../plugins/openwrt/`
+- **`package.json`** - Aktualizované npm scripts po presune scripts/ do src/:
+  - `"start": "node scripts/run.mjs"` → `"node src/server.mjs"`
+  - `"check-deps": "node scripts/check-deps.mjs"` → `"node src/scripts/check-deps.mjs"`
+  - `"postinstall": "node scripts/check-deps.mjs"` → `"node src/scripts/check-deps.mjs"`
+- **`src/server.mjs`** - Opravená cesta k system_prompt.md:
+  - `'./config/system_prompt.md'` → `'./prompts/system_prompt.md'`
+  - Opravuje chybu: "Failed to load system_prompt.md: ENOENT"
 
 ### Improvements
 - **Clean Structure** - Žiadne prázdne/nepotrebné adresáre

@@ -155,11 +155,13 @@ function searchIndex(instPath, instCfg, qvec, topK) {
 }
 
 function openDb(instancePath, instCfg) {
+  // NEW: notes.db is now in data/instances/
   const dsn = instCfg?.connection?.dsn || 'file:./notes.db?mode=rwc';
   
   if (dsn.startsWith('file:')) {
     const uriNoParams = dsn.slice(5).split('?')[0] || './notes.db';
-    const filePath = path.resolve(instancePath, uriNoParams);
+    // Resolve to data/instances/ directory
+    const filePath = path.resolve(instancePath, 'data/instances', path.basename(uriNoParams));
     const dir = path.dirname(filePath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     

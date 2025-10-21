@@ -26,7 +26,7 @@ export function expandEnvInObject(obj) {
 }
 
 export function loadConfig() {
-  const CAND = ['assistant.config.yaml', 'assistant.config.yml', 'config/assistant.config.yaml'];
+  const CAND = ['config/assistant.yaml', 'assistant.config.yaml', 'assistant.config.yml'];
   for (const f of CAND) {
     const abs = path.resolve(ROOT, f);
     if (fs.existsSync(abs)) {
@@ -34,5 +34,5 @@ export function loadConfig() {
       return expandEnvInObject(cfg);
     }
   }
-  throw new Error('assistant.config.yaml not found');
+  throw new Error('config/assistant.yaml not found');
 }

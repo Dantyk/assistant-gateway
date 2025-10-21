@@ -1,0 +1,103 @@
+instructions_root: "./prompts"
+
+# ── Router domén (vyberie, ktorú doménu použiť pri otázke) ──
+domains_router:
+  # AI-first stratégia: AI vždy určuje doménu na základe system_prompt.md
+  # Semantic slúži len ako "change detector" pre cache invalidation
+  semantic:
+    enabled: true
+    provider: "local"
+    embedding_model: "all-MiniLM-L6-v2"
+    models_dir: "./models"
+    threshold: 0.70
+    auto_extract_from_domains: true
+
+  # Learning - ukladanie poslednej domény pre každého aktéra
+  learning:
+    enabled: true
+    actor_resolution:
+      order: ["header.X-User-ID","cookie.user_id","header.X-Device-ID","ip"]
+    notes:
+      instance: "global_notes"
+      key: "profile.${actor}.last_domain"
+      ttl_days: 180
+    strategy: "ai_with_cache"
+    cache_invalidation:
+      semantic_mismatch: true
+      confidence_threshold: 0.70
+
+# ── Domény ──
+# Doména = konverzačná téma spájajúca viacero inštancií pluginov
+domains:
+  # Smart Home - domov + chata (2 OpenHAB inštancie)
+  - name: "my-smarthome"
+    enabled: true
+    instructions:
+      file: "domains/my-smarthome.md"
+    plugins: ["oh_home", "oh_cabin"]   # Dve inštancie OpenHAB pluginu
+    tool_prefixes: ["hab_","semantic_","get_","set_"]
+
+    router:
+      semantic:
+        enabled: true
+        provider: "local"
+        embedding_model: "all-MiniLM-L6-v2"
+        models_dir: "./models"
+        threshold: 0.70
+        auto_extract_from_instances: true
+    knowledge:
+      notes_instances: ["global_notes"]
+      hydrate:
+        mode: "all"
+        max_bytes: 262144
+        inject_into_prompt: true
+        provide_to_tools: true
+
+  # Intranet - kidsweb + standardweb (2 OpenWrt inštancie)
+  - name: "my-intranet"
+    enabled: true
+    instructions:
+      file: "domains/my-intranet.md"
+    plugins: ["kidsweb", "standardweb"]  # Dve inštancie OpenWrt pluginu
+    tool_prefixes: ["net_","quota_","web_"]
+    router:
+      semantic: 
+        enabled: true
+        provider: "local"
+        embedding_model: "all-MiniLM-L6-v2"
+        models_dir: "./models"
+        threshold: 0.70
+        auto_extract_from_instances: true
+    knowledge:
+      notes_instances: ["global_notes"]
+      hydrate:
+        mode: "all"
+        max_bytes: 262144
+        inject_into_prompt: true
+        provide_to_tools: true
+
+# ── Plugin inštancie (načítajú sa len ak sú v enabled doménach) ──
+plugins:
+  # OpenHAB plugin inštancie
+  - id: "oh_home"
+    type: "openhab"
+    path: "./instances/openhab/oh_home"
+
+  - id: "oh_cabin"
+    type: "openhab"
+    path: "./instances/openhab/oh_cabin"
+
+  # OpenWrt plugin inštancie
+  - id: "kidsweb"
+    type: "kidsweb"  # Špecializovaný adapter pre detský internet (rozširuje openwrt)
+    path: "./instances/openwrt/kidsweb"
+
+  - id: "standardweb"
+    type: "openwrt"
+    path: "./instances/openwrt/standardweb"
+
+  # Global notes - špeciálna systémová služba
+  # Automaticky dostupná pre všetky domény (nie je potrebné pridávať do domain.plugins)
+  - id: "global_notes"
+    type: "notes"
+    path: "./instances/notes/global_notes"

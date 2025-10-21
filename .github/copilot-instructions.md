@@ -200,17 +200,18 @@ return handleOpenWrt(ctx);
 4. Add to `ADAPTERS` registry in `src/core/exec/dispatcher.mjs`
 
 ### Instance Configuration Convention
-**File naming:** `instances/{plugin_type}/{instance_id}/{instance_id}.md` (NOT `instructions.md`)
-- ✅ `instances/openwrt/kidsweb/kidsweb.md`
-- ❌ `instances/openwrt/kidsweb/instructions.md`
+**NEW STRUCTURE (after 2025-10-21 refactoring):**
+- **Prompts:** `prompts/instances/{instance_id}.md` - AI instructions
+- **Configs:** `config/instances/{instance_id}.yaml` - Technical settings
+- **Data:** `data/instances/` - Runtime databases (notes.db, vectors.db)
+- **Secrets:** `secrets/instances/` - SSH keys, credentials
 
 **Config structure:**
 ```yaml
-driver: kidsweb                    # Plugin to use (can differ from folder name)
+driver: kidsweb                    # Plugin/adapter to use
 connection:                         # Protocol-specific (ssh, http, etc.)
-  ssh: { host, user, key_path }
+  ssh: { host, user, key_path: "./secrets/instances/kidsweb_ssh_key" }
   http: { base_url, timeout_ms }
-instructions_file: "./kidsweb.md"  # Instance-specific AI instructions
 semantic:
   provider: "openai"                # or "local"
   embedding_model: "text-embedding-3-small"
@@ -219,9 +220,12 @@ ops:                                # Operation whitelist
   set: { op_name: { args: {...} } }
 ```
 
-**CRITICAL:** `prompt-builder.mjs` reads `instructions_file` from `config.yaml`, NOT hardcoded `instructions.md`.
-- If you rename instruction files, update `instructions_file` in config.yaml
-- Prompt builder will fallback to `instructions.md` if config is missing
+**CRITICAL:** After refactoring:
+- Instructions are read from `prompts/instances/{instance_id}.md` (fixed path)
+- Configs are read from `config/instances/{instance_id}.yaml`
+- No more `instructions_file` field in config.yaml (removed complexity)
+- Data files (notes.db, vectors.db) resolved to `data/instances/`
+- SSH keys resolved to `secrets/instances/{instance_id}_ssh_key`
 
 ### Vector Search Integration
 Notes plugin supports semantic search via SQLite + OpenAI embeddings:
