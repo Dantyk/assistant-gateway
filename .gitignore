@@ -21,6 +21,9 @@ data/
 # ML models cache (auto-downloaded by @xenova/transformers)
 models/
 
+# Vector DB cache (auto-generated)
+vecdb/
+
 # build/cache
 dist/
 .cache/
@@ -31,6 +34,3 @@ test/
 *.log
 debug-*.mjs
 debug-*.sh
-
-# Vector DB cache (auto-generated)
-vecdb/

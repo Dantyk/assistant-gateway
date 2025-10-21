@@ -6,6 +6,60 @@ Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2025-10-21] - Final Cleanup: Remove Empty Dirs & Consolidate Kidsweb
+
+### Changed
+- **`kidsweb-adapter.mjs`** - Konečné umiestnenie: `src/instances/kidsweb/`
+  - Pôvodne: `src/plugins/kidsweb/` → dočasne: `instances/openwrt/kidsweb-plugin/` → finálne: `src/instances/kidsweb/`
+  - Dôvod: Instance-specific adapter patrí do src/ (nie do config instances/)
+  - Bez postfixu "-plugin" (nepotrebný)
+
+### Removed
+- **`config/`** - Prázdny adresár (len staré odkazy v dokumentácii)
+- **`vecdb/`** - Starý/nepotrebný adresár (obsahoval len prázdny index.json)
+  - Reálne vector DB sú ako `vectors.db` v individual instances (napr. `instances/notes/global_notes/vectors.db`)
+- **`models/`** + **`vecdb/`** - Odstránené z git tracking
+  - `models/` (~50MB): Auto-downloaded ML models cache cez @xenova/transformers
+  - `vecdb/`: Auto-generated, ale v skutočnosti sa nepoužíva (vectors.db sú v instances/)
+
+### Fixed
+- **Import paths** - Aktualizované po finálnom presune kidsweb:
+  - `dispatcher.mjs`: `../../../instances/openwrt/kidsweb-plugin/` → `../../instances/kidsweb/`
+  - `kidsweb-adapter.mjs`: `../../../src/plugins/openwrt/` → `../../plugins/openwrt/`
+
+### Improvements
+- **Clean Structure** - Žiadne prázdne/nepotrebné adresáre
+- **Consistent Naming** - `src/instances/kidsweb/` (bez -plugin postfixu)
+- **Repository Size** - models/ (~50MB) a vecdb/ už nie sú v Git
+
+---
+
+## [2025-10-21] - Cleanup Auto-Generated Dirs & Move Kidsweb to Instances
+
+### Changed
+- **`.gitignore`** - Pridaný `vecdb/` (auto-generovaný vector DB cache)
+- **`kidsweb-adapter.mjs`** - Presunutý z `src/plugins/` do `instances/openwrt/kidsweb-plugin/`
+  - Dôvod: kidsweb je instance-specific adapter, nie generic plugin
+  - Generic plugin je `openwrt-adapter.mjs`, kidsweb ho len rozširuje
+- **`scripts/`** - Už v `src/scripts/` (build/utility skripty patria k serveru)
+
+### Removed
+- **`models/`** - Odstránené z git tracking (auto-downloaded ML models cache)
+- **`vecdb/`** - Odstránené z git tracking (auto-generated vector DB cache)
+  - Oba adresáre sa automaticky generujú pri prvom spustení
+
+### Fixed
+- **Import paths** - Aktualizované po presune kidsweb:
+  - `dispatcher.mjs`: `../../plugins/kidsweb/` → `../../../instances/openwrt/kidsweb-plugin/`
+  - `kidsweb-adapter.mjs`: `../openwrt/` → `../../../src/plugins/openwrt/`
+
+### Improvements
+- **Repository Size** - models/ (~50MB) a vecdb/ už nie sú v Git
+- **Code Organization** - Kidsweb adapter pri svojej instance config, nie v generic plugins/
+- **Separation of Concerns** - Generic plugins (openwrt, openhab, notes) oddelené od instance-specific extensions (kidsweb)
+
+---
+
 ## [2025-10-21] - Final Documentation Cleanup & README Modernization
 
 ### Added

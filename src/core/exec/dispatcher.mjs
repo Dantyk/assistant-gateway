@@ -6,7 +6,7 @@ import YAML from 'yaml';
 import { expandEnvInObject } from '../loader.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
-import * as kidsweb from '../../plugins/kidsweb/kidsweb-adapter.mjs';
+import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
 import * as notes from '../../plugins/notes/notes-adapter.mjs';
 
 const ADAPTERS = {

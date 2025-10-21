@@ -156,11 +156,18 @@ This is an **AI-first home automation gateway** built on Node.js that routes nat
 **Critical 3-layer hierarchy:**
 1. **Domains** (`prompts/domains/`) - Conversational topics (e.g., "my-smarthome", "my-intranet")
 2. **Instances** (`instances/{plugin_type}/{instance_id}/`) - Concrete configurations (e.g., "oh_home", "kidsweb")
-3. **Plugins** (`src/plugins/`) - Technology adapters (e.g., openhab, openwrt, kidsweb, notes)
+3. **Plugins** (`src/plugins/`) - Generic technology adapters (e.g., openhab, openwrt, notes)
+   - **Exception:** Instance-specific adapters live in `src/instances/{id}/` (e.g., `kidsweb`)
 
 **Key insight:** One domain can combine multiple instances of different plugin types. Example:
 - Domain `my-smarthome` → instances `oh_home` + `oh_cabin` (both openhab plugin)
-- Domain `my-intranet` → instances `kidsweb` + `standardweb` (both openwrt-based)
+- Domain `my-intranet` → instances `kidsweb` + `standardweb` (kidsweb extends openwrt)
+
+**Generic vs Instance-Specific Adapters:**
+- **Generic plugins** (`src/plugins/`) - Technology adapters usable by multiple instances
+  - Examples: `openhab`, `openwrt`, `notes`
+- **Instance-specific adapters** (`src/instances/{id}/`) - Extensions for single instance
+  - Example: `kidsweb` (extends openwrt, only used by kidsweb instance)
 
 ## Critical Patterns
 
@@ -316,29 +323,35 @@ return {
 
 ### Adapter Patterns
 ```
-src/plugins/
-├── openhab-adapter.mjs      # OpenHAB REST API
-├── openwrt-adapter.mjs      # Generic OpenWrt SSH (base)
-├── kidsweb-adapter.mjs      # Specialized OpenWrt (extends openwrt)
-├── notes-adapter.mjs        # SQLite notes + vector search
-└── README-openwrt.md        # Adapter development docs
+src/plugins/                         # Generic plugins
+├── openhab/
+│   └── openhab-adapter.mjs         # OpenHAB REST API
+├── openwrt/
+│   └── openwrt-adapter.mjs         # Generic OpenWrt SSH (base)
+└── notes/
+    └── notes-adapter.mjs           # SQLite notes + vector search
+
+src/instances/                       # Instance-specific adapters
+└── kidsweb/
+    └── kidsweb-adapter.mjs         # Extends openwrt-adapter
 ```
 
 ## Common Tasks
 
 ### Adding a New Operation to Existing Adapter
-1. Add handler in `src/plugins/{adapter}.mjs`
+1. Add handler in `src/plugins/{plugin}/{adapter}.mjs`
 2. Update `instances/{type}/{id}/config.yaml` ops section
 3. Document in `instances/{type}/{id}/{id}.md`
 4. Test with appropriate test script
 
 ### Creating a New Specialized Adapter
-1. Create `src/plugins/{name}-adapter.mjs`
-2. Import base adapter: `import { handle as handleBase, ... } from './base-adapter.mjs'`
+1. Create `src/instances/{id}/{name}-adapter.mjs` (for instance-specific)
+   OR `src/plugins/{name}/{name}-adapter.mjs` (for generic reusable plugin)
+2. Import base adapter: `import { handle as handleBase, ... } from '../../plugins/base/base-adapter.mjs'`
 3. Implement specific operations, delegate generic ones
 4. Register in `dispatcher.mjs` ADAPTERS object
 5. Update instances to use `driver: {name}`
-6. Create test script in root
+6. Create test script in `test/`
 
 ### Updating AI Instructions
 **3-level instruction hierarchy (all concatenated into system prompt):**
