@@ -8,39 +8,22 @@ npm-debug.log*
 .env
 .env.*
 !/.env.example
-/run/secrets/
-secrets/                     # NEW: Secrets directory (SSH keys, credentials)
-!secrets/.gitkeep            # Keep directory structure
-!secrets/README.md           # Documentation
-!secrets/instances/.gitkeep
-instances/**/ssh_key
-instances/**/ssh_key.pub
 
-# lokálne dáta/DB
-data/                        # NEW: Data directory (notes.db, vectors.db, logs)
-!data/.gitkeep               # Keep directory structure
-!data/README.md              # Documentation
-!data/instances/.gitkeep
-**/*.db
-**/*.db-*
-**/*.sqlite
+# --- SECRETS (SSH keys, credentials) ---
+/secrets/**                 # ignoruj všetko v secrets
+!/secrets/                  # ale priečinok samotný nech je verzovaný
+!/secrets/.gitkeep
+!/secrets/README.md
 
-# Konfigurácia (fallback)
-assistant.config.yaml        # NEW: Old config file (replaced by config/assistant.yaml)
+# ak máš podpriečinok instances, nechaj len .gitkeep
+/secrets/instances/**
+!/secrets/instances/
+!/secrets/instances/.gitkeep
 
-# ML models cache (auto-downloaded by @xenova/transformers)
-models/
-
-# Vector DB cache (auto-generated)
-vecdb/
-
-# build/cache
-dist/
-.cache/
-tmp/
-
-# test skripty a dáta (lokálny development only)
-test/
-*.log
-debug-*.mjs
-debug-*.sh
+# (voliteľné – poistka na zaletené kľúče kdekoľvek)
+**/id_rsa
+**/id_ecdsa
+**/id_ed25519
+**/*_ssh_key*
+*.pem
+*.ppk
