@@ -22,3 +22,9 @@ data/
 dist/
 .cache/
 tmp/
+
+# test skripty a dáta (lokálny development only)
+test/
+*.log
+debug-*.mjs
+debug-*.sh

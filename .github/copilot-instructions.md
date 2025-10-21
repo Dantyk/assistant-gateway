@@ -22,6 +22,29 @@
 - User writes in Czech → respond in Czech
 - This applies to: code comments, commit messages, documentation, and all responses
 
+### 3. Test Scripts Organization
+**Test scripts MUST NOT be committed to GitHub in project root.**
+- ✅ Create `test/` directory for all test scripts
+- ✅ Add `test/` to `.gitignore`
+- ❌ Don't commit `test-*.mjs`, `test-*.sh`, `test-*.py` to root
+- Use test scripts locally for development only
+
+### 4. Code Review and Validation
+**After ANY code change, actively validate Core Principles:**
+1. **Separation of Concerns** - Check if components mix responsibilities
+2. **Language Convention** - Verify comments/docs match user's language
+3. **Test Scripts** - Ensure they're in `test/` directory
+
+**When user requests full project check:**
+- Scan entire codebase for principle violations
+- Generate report with specific violations and locations
+- Propose cleanup strategy with step-by-step fixes
+
+**After updating these instructions:**
+- Immediately run full project validation
+- Report all violations found
+- Suggest remediation plan
+
 ## Architecture Overview
 
 This is an **AI-first home automation gateway** built on Node.js that routes natural language commands to smart home devices, routers, and knowledge bases via OpenAI Chat Completions with tool calling.
