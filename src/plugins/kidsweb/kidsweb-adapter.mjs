@@ -2,7 +2,11 @@
 // Kidsweb OpenWrt router adapter - HTTP API pre rodičovskú kontrolu
 // Rozširuje openwrt-adapter o špecifické kids_* operácie
 
-import { handle as handleOpenWrt, getSSH, runSSH } from './openwrt-adapter.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+import crypto from 'node:crypto';
+import { handle as handleOpenWrt, getSSH, runSSH } from '../openwrt/openwrt-adapter.mjs';
 
 // HTTP helper
 async function httpGet(url, timeoutMs = 10000) {

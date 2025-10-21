@@ -83,6 +83,9 @@ npm start
 # Klient:       http://<IP>:7777/assistant/
 ````
 
+> **Poznámka k `models/` adresáru:**  
+> Pri prvom spustení sa ML modely (napr. `all-MiniLM-L6-v2` pre lokálne embeddings) **automaticky stiahnu** z HuggingFace Hub cez `@xenova/transformers` knižnicu. Adresár `models/` slúži ako cache a **nie je súčasťou Git repozitára** (je v `.gitignore`).
+
 > Pozn.: `postinstall` kontroluje env (strict). Ak inštalácia padne na chýbajúcom `OPENAI_API_KEY`, doplň ho do `.env` a spusti `npm i` znova.
 
 ---

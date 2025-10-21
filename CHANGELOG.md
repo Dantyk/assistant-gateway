@@ -6,6 +6,47 @@ Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2025-10-21] - Major Project Restructuring
+
+### Added
+- **`src/plugins/{plugin}/README.md`** - Dokumentácia pre každý plugin
+  - `src/plugins/notes/README.md` - Kompletná API dokumentácia notes operácií
+  - `src/plugins/openwrt/README.md` - Presun z README-openwrt.md
+- **`prompts/system_prompt.md`** - Presun z config/system_prompt.md (logickejšie umiestnenie)
+- **`instances/notes/global_notes/global_notes.md`** - Instance-specific notes instructions
+
+### Changed
+- **Plugin Structure** - Každý plugin má svoj adresár:
+  - `src/plugins/notes-adapter.mjs` → `src/plugins/notes/notes-adapter.mjs`
+  - `src/plugins/openhab-adapter.mjs` → `src/plugins/openhab/openhab-adapter.mjs`
+  - `src/plugins/openwrt-adapter.mjs` → `src/plugins/openwrt/openwrt-adapter.mjs`
+  - `src/plugins/kidsweb-adapter.mjs` → `src/plugins/kidsweb/kidsweb-adapter.mjs`
+
+- **Documentation Reorganization:**
+  - `FINAL_ARCHITECTURE.md` → `ARCHITECTURE.md` (better naming)
+  - `prompts/global-notes.md` → `instances/notes/global_notes/global_notes.md`
+  - `config/system_prompt.md` → `prompts/system_prompt.md`
+  
+- **Import Paths Updated:**
+  - `src/core/exec/dispatcher.mjs` - Všetky import paths na nové plugin štruktúry
+  - `src/plugins/kidsweb/kidsweb-adapter.mjs` - Import openwrt adapteru
+  - `prompts/domains/my-intranet.md` - Odkazy na global_notes.md
+
+- **`.gitignore`** - Pridaný `vecdb/` (auto-generated vector DB cache)
+
+### Removed
+- **`REFACTORING_SUMMARY.md`** - Obsolete, history je v CHANGELOG.md
+- **`instances/notes/notes_backup_.tar.gz`** - Starý backup (764 KB, z 16.10.2025)
+- **Root-level plugin files** - Presunuté do subdirectories
+
+### Improvements
+- **Separation of Concerns** - Plugin-specific docs v plugin adresároch
+- **Maintainability** - Jasná štruktúra: každý plugin = samostatný adresár
+- **Documentation Quality** - notes plugin má 300+ riadkov API docs
+- **Cleaner Root** - Menej súborov v src/plugins/
+
+---
+
 ## [2025-10-21] - Changelog System & Documentation Consolidation
 
 ### Added
@@ -22,11 +63,17 @@ Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
     - 🎯 Recommended patterns (server restart, log monitoring, file operations)
     - 🔧 Debugging failed commands
 
+- **`.gitignore`** - Pridaný `models/` adresár
+  - ML modely sa automaticky sťahujú cez `@xenova/transformers`
+  - Cache súbory (484 KB) sa nemajú gitovať
+  - Prvé spustenie ich stiahne z HuggingFace Hub
+
 ### Removed
 - **`CLEANUP_REPORT.md`** - Obsah presunutý do CHANGELOG.md
 - **`NOTES_CENTRALIZATION.md`** - Obsah presunutý do CHANGELOG.md
 - **`FINAL_VALIDATION_NOTES.md`** - Obsah presunutý do CHANGELOG.md
 - **`PLUGIN_TYPE_FIX.md`** - Obsah presunutý do CHANGELOG.md
+- **`instances/notes/notes_backup_.tar.gz`** - Starý backup (764 KB, z 16.10.2025), už nepotrebný
 
 ### Improvements
 - **Root Directory Cleanup** - Odstránené 4 duplicitné dokumentačné MD súbory

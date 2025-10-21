@@ -4,10 +4,10 @@ import path from 'node:path';
 import YAML from 'yaml';
 
 import { expandEnvInObject } from '../loader.mjs';
-import * as openhab from '../../plugins/openhab-adapter.mjs';
-import * as openwrt from '../../plugins/openwrt-adapter.mjs';
-import * as kidsweb from '../../plugins/kidsweb-adapter.mjs';
-import * as notes from '../../plugins/notes-adapter.mjs';
+import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
+import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
+import * as kidsweb from '../../plugins/kidsweb/kidsweb-adapter.mjs';
+import * as notes from '../../plugins/notes/notes-adapter.mjs';
 
 const ADAPTERS = {
   openhab,

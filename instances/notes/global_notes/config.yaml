@@ -1,4 +1,5 @@
 driver: sqlite
+instructions_file: "./global_notes.md"  # Instance-specific AI instructions
 connection:
   dsn: "file:./notes.db?mode=rwc"
   pragmas: { journal_mode: "WAL" }

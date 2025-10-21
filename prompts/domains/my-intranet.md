@@ -7,7 +7,7 @@ Táto doména spravuje **intranet a internet** - správu routerov a sieťových 
 - **Inštancie**: 
   - `kidsweb` (plugin: kidsweb) - detský internet s rodičovskou kontrolou
   - `standardweb` (plugin: openwrt) - štandardný internet bez obmedzení
-- **Poznámky**: `global_notes` - **AKTÍVNE používaj pre persistent pamäť** (viď `prompts/global-notes.md`)
+- **Poznámky**: `global_notes` - **AKTÍVNE používaj pre persistent pamäť** (viď `instances/notes/global_notes/global_notes.md`)
 
 ## Správanie v doméne
 
@@ -15,7 +15,7 @@ Táto doména spravuje **intranet a internet** - správu routerov a sieťových 
 
 **Persistent pamäť cez notes:**
 - **KRITICKÉ**: Pri volaní notes VŽDY používaj `plugin="notes"` a `instance="global_notes"`
-- **Detaily**: Kompletné inštrukcie v `prompts/global-notes.md`
+- **Detaily**: Kompletné inštrukcie v `instances/notes/global_notes/global_notes.md`
 
 **Ukladanie preferencie:**
 ```javascript
@@ -117,7 +117,7 @@ AI:
 ## Správa poznámok
 
 **AKTÍVNE používaj poznámky z global_notes!**
-- **Kompletné inštrukcie**: Pozri `prompts/global-notes.md`
+- **Kompletné inštrukcie**: Pozri `instances/notes/global_notes/global_notes.md`
 - **Plugin/Instance**: VŽDY `plugin="notes"`, `instance="global_notes"`
 
 **Príklady použitia v tejto doméne:**
