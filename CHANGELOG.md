@@ -1,0 +1,139 @@
+# Changelog
+
+Všetky významné zmeny v projekte budú dokumentované v tomto súbore.
+
+Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+
+---
+
+## [2025-10-21] - Changelog System & Documentation Consolidation
+
+### Added
+- **`CHANGELOG.md`** - Centrálny súbor pre tracking všetkých zmien
+  - Format: Keep a Changelog style (Added/Changed/Fixed/Removed/Improvements)
+  - Eliminuje potrebu vytvárať separátne MD súbory pre každú zmenu
+
+### Changed
+- **`.github/copilot-instructions.md`** - Pridané 2 nové Core Principles:
+  - **Principle #5: Changelog Management** - Všetky zmeny do CHANGELOG.md, nie do separátnych MD súborov
+  - **Principle #6: OS-Specific Command Guidelines** - Windows PowerShell vs Linux/Raspberry Pi SSH
+    - ✅ Commands that work reliably
+    - ❌ Commands that fail or are unreliable
+    - 🎯 Recommended patterns (server restart, log monitoring, file operations)
+    - 🔧 Debugging failed commands
+
+### Removed
+- **`CLEANUP_REPORT.md`** - Obsah presunutý do CHANGELOG.md
+- **`NOTES_CENTRALIZATION.md`** - Obsah presunutý do CHANGELOG.md
+- **`FINAL_VALIDATION_NOTES.md`** - Obsah presunutý do CHANGELOG.md
+- **`PLUGIN_TYPE_FIX.md`** - Obsah presunutý do CHANGELOG.md
+
+### Improvements
+- **Root Directory Cleanup** - Odstránené 4 duplicitné dokumentačné MD súbory
+- **Maintainability** - Jeden súbor pre tracking zmien namiesto N separátnych MD súborov
+- **AI Agent Guidance** - OS-specific command guidelines eliminujú trial-and-error pri SSH príkazoch
+
+---
+
+## [2025-10-21] - Notes Centralization & Project Cleanup
+
+### Added
+- **`prompts/global-notes.md`** (175 riadkov) - Centrálna dokumentácia pre všetky notes operácie
+  - 7 operácií: `note_set`, `note_get`, `notes_list`, `notes_search`, `notes_semantic_search`, `note_delete`, `notes_reindex_vectors`
+  - Kompletné workflow príklady a konvencie kľúčov (`domain:category_identifier`)
+  - Kritické pravidlá (✅ SPRÁVNE vs ❌ NESPRÁVNE)
+
+- **`test/` directory** - Centralizované umiestnenie pre všetky test a debug skripty
+  - 20+ súborov presunutých z root: `test-*.mjs`, `test-*.sh`, `test-*.py`, `debug-*.mjs`
+  - Pridané do `.gitignore`
+
+- **`.github/copilot-instructions.md`** (280 riadkov) - Kompletné inštrukcie pre AI coding agentov
+  - Core Principles (4): Separation of Concerns, Language Convention, Test Scripts Organization, Code Review & Validation
+  - Critical Patterns: Plugin vs Instance naming, Adapter Delegation, Instance Configuration
+  - Development Workflow, Error Handling, Security Patterns
+
+### Changed
+- **`prompts/domains/my-intranet.md`** - Odstránených 70+ riadkov duplicitných notes inštrukcií
+  - Pridaný odkaz na `prompts/global-notes.md`
+  - Zachované len domain-specific príklady kľúčov
+  - Zredukované z 192 na 155 riadkov (-19%)
+
+- **`src/core/prompt/prompt-builder.mjs`** - Dynamické čítanie instructions_file z config.yaml
+  - PRED: Hardcoded `instructions.md`
+  - PO: Reads `instructions_file` from `config.yaml` with fallback
+  - Fix pre plugin type mismatch bug
+
+- **`.gitignore`** - Pridané `test/`, `*.log`, `debug-*.mjs`, `debug-*.sh`
+
+### Fixed
+- **Plugin Type Mismatch Bug** - AI volalo `plugin="openwrt"` namiesto `plugin="kidsweb"`
+  - Root cause: `prompt-builder.mjs` nečítal správny instruction file
+  - Solution: Dynamic instructions_file resolution z config.yaml
+  - Tested: 3 successful calls with correct plugin type ✅
+
+### Removed
+- **Test/debug files from root** (20 súborov) → moved to `test/`
+- **Log files from root** (4 súbory) → moved to `data/`
+- **Duplicate notes documentation** from domain files
+
+### Improvements
+- **DRY Principle** - Eliminated duplicate notes instructions across domains
+- **Maintainability** - API updates now require editing only 1 file (`global-notes.md`)
+- **Scalability** - New domain = simple reference to global-notes.md
+- **Core Principles Compliance** - 4/4 PASS (100%)
+
+---
+
+## [2025-10-XX] - Initial Architecture (Historical)
+
+### Architecture
+- **3-layer hierarchy**: Domains → Instances → Plugins
+- **Domains**: `my-smarthome` (OpenHAB), `my-intranet` (OpenWrt/Kidsweb)
+- **Plugins**: openhab-adapter, openwrt-adapter, kidsweb-adapter (extends openwrt), notes-adapter
+- **Vector Search**: SQLite + OpenAI embeddings (text-embedding-3-small, 1536 dimensions)
+
+### Core Components
+- `src/server.mjs` - Express server + OpenAI orchestration (344 lines)
+- `src/core/exec/dispatcher.mjs` - Route tool calls to adapters (103 lines)
+- `src/core/router/domain-router.mjs` - Domain selection from user input
+- `src/core/router/instance-router.mjs` - Instance routing within domain
+- `src/core/prompt/prompt-builder.mjs` - System prompt assembly
+- `src/core/vector/vector-store.mjs` - Vector embeddings for semantic search (208 lines)
+
+### Documentation
+- `FINAL_ARCHITECTURE.md` - Architecture deep-dive
+- `PROJECT_STRUCTURE.md` - Project organization
+- `REFACTORING_SUMMARY.md` - Major refactoring history
+- `VECTOR_SEARCH_SUMMARY.md` - Vector search implementation details
+
+---
+
+## Format Notes
+
+### Entry Structure
+```markdown
+## [YYYY-MM-DD] - Title
+
+### Added
+- New features, files, functionality
+
+### Changed  
+- Modifications to existing features
+
+### Fixed
+- Bug fixes
+
+### Removed
+- Deleted features, deprecated code
+
+### Improvements
+- Performance, code quality, architecture
+```
+
+### Guidelines
+- **One entry per significant change** - Don't create separate MD files for each change
+- **Use semantic versioning** for releases (when applicable)
+- **Link to detailed docs** if needed (e.g., FINAL_ARCHITECTURE.md)
+- **Keep descriptions concise** - focus on WHAT changed and WHY
+- **Include file paths** for clarity
+- **Mention breaking changes** explicitly

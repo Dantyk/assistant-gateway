@@ -45,6 +45,110 @@
 - Report all violations found
 - Suggest remediation plan
 
+### 5. Changelog Management
+**ALL significant changes MUST be documented in CHANGELOG.md, NOT in separate MD files.**
+- ✅ Add entry to `CHANGELOG.md` with date, category (Added/Changed/Fixed/Removed)
+- ✅ Keep entries concise - focus on WHAT changed and WHY
+- ✅ Reference detailed docs if needed (e.g., link to FINAL_ARCHITECTURE.md)
+- ❌ Don't create `CLEANUP_REPORT.md`, `NOTES_CENTRALIZATION.md`, `FINAL_VALIDATION_NOTES.md`
+- ❌ Don't describe every minor change in separate files
+
+**Format:**
+```markdown
+## [YYYY-MM-DD] - Title
+
+### Added
+- New features, files
+
+### Changed
+- Modified functionality
+
+### Fixed
+- Bug fixes
+
+### Removed
+- Deleted code
+```
+
+**When to use separate MD files:**
+- ✅ Architecture documentation (`FINAL_ARCHITECTURE.md`)
+- ✅ Project structure overview (`PROJECT_STRUCTURE.md`)
+- ✅ Long-term reference docs
+- ❌ Change reports - use CHANGELOG.md instead
+
+### 6. OS-Specific Command Guidelines
+**Windows PowerShell vs Linux/Raspberry Pi SSH - Know the differences to avoid trial-and-error.**
+
+#### ✅ Commands that work RELIABLY:
+
+**Windows PowerShell:**
+- File operations: `Get-Content`, `Copy-Item`, `Move-Item`, `Remove-Item`
+- Example: `Get-Content "\\192.168.1.195\pi\assistant-gateway\data\server.log" -Tail 20`
+- Network share access: `\\192.168.1.195\pi\path` (UNC paths)
+- SSH with simple commands: `ssh pi@192.168.1.195 "single-line-command"`
+
+**Linux/Raspberry Pi (via SSH):**
+- Direct SSH execution: `ssh pi@192.168.1.195 'cd ~/assistant-gateway && node src/server.mjs'`
+- Background processes: Use `nohup ... &` with redirection
+- File operations: Standard Unix commands (`cat`, `tail`, `grep`, `mv`, `rm`)
+
+#### ❌ Commands that FAIL or are UNRELIABLE:
+
+**Windows PowerShell:**
+- Multi-line SSH commands with complex quoting
+- SSH with mixed quotes (single + double): `ssh user@host "bash -c 'command'"`
+  - **Problem:** PowerShell mangling quotes
+  - **Solution:** Use simple single-line commands OR direct file access via UNC path
+- Background process management via SSH
+  - **Problem:** `nohup ... &` doesn't work reliably from PowerShell
+  - **Solution:** Use direct file write + background execution pattern
+
+**Linux/Raspberry Pi:**
+- Windows-specific commands (`Get-Content`, `Copy-Item`) - obviously won't work
+
+#### 🎯 Recommended Patterns:
+
+**Server restart from Windows:**
+```powershell
+# ❌ DON'T: Complex SSH command with nested quotes
+ssh pi@192.168.1.195 "bash -c 'nohup node src/server.mjs > log 2>&1 &'"
+
+# ✅ DO: Simple SSH kill + file write + background start
+ssh pi@192.168.1.195 "pkill -f 'node.*server.mjs' || true"
+ssh pi@192.168.1.195 "cd ~/assistant-gateway && nohup node src/server.mjs > data/server.log 2>&1 &"
+```
+
+**Log monitoring from Windows:**
+```powershell
+# ✅ PREFERRED: Direct UNC path access (fastest, no SSH overhead)
+Get-Content "\\192.168.1.195\pi\assistant-gateway\data\server.log" -Tail 20 -Wait
+
+# ✅ ALTERNATIVE: Simple SSH
+ssh pi@192.168.1.195 "tail -f ~/assistant-gateway/data/server.log"
+```
+
+**File operations from Windows:**
+```powershell
+# ✅ PREFERRED: Direct UNC path (when available)
+Copy-Item "\\192.168.1.195\pi\assistant-gateway\file.txt" "C:\local\path"
+
+# ✅ ALTERNATIVE: SSH with simple command
+ssh pi@192.168.1.195 "cat ~/assistant-gateway/file.txt"
+```
+
+#### 🔧 Debugging Failed Commands:
+
+**If SSH command fails with exit code 1:**
+1. Check if it contains nested quotes (single inside double or vice versa)
+2. Simplify to single-line command without bash -c wrapper
+3. Try executing directly on Raspberry Pi to verify command syntax
+4. Consider using UNC path access instead of SSH
+
+**If background process doesn't start:**
+1. Don't try complex SSH + nohup from PowerShell
+2. Use separate SSH calls: kill → start background
+3. Verify process started: `ssh pi@192.168.1.195 "pgrep -f node.*server.mjs"`
+
 ## Architecture Overview
 
 This is an **AI-first home automation gateway** built on Node.js that routes natural language commands to smart home devices, routers, and knowledge bases via OpenAI Chat Completions with tool calling.
