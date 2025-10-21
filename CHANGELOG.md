@@ -14,11 +14,14 @@ Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **`config/instances/`** - Instance configurations (*.yaml files)
 - **`data/instances/`** - Instance data files (notes.db, vectors.db)
 - **`secrets/instances/`** - SSH keys and sensitive credentials
+- **`secrets/README.md`** - Documentation for secrets directory
+- **`data/README.md`** - Documentation for data directory
+- **`.gitignore`** - Added rules for `secrets/`, `data/`, `assistant.config.yaml`
 
 ### Changed
 - **Directory Structure** - Complete separation of prompts, configs, and data:
   * `instances/*/` → Split into `prompts/instances/`, `config/instances/`, `data/instances/`, `secrets/instances/`
-  * `assistant.config.yaml` → `config/assistant.yaml`
+  * `assistant.config.yaml` → `config/assistant.yaml` (old file removed from git)
   * Instructions now in `prompts/instances/{instance_id}.md` (e.g. `kidsweb.md`, `oh_home.md`)
   * Configs now in `config/instances/{instance_id}.yaml`
   * SSH keys now in `secrets/instances/{instance_id}_ssh_key`
@@ -46,20 +49,27 @@ Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **`config/instances/global_notes.yaml`** - Updated driver: `notes` (not `sqlite`)
 
 ### Removed
-- **`instances/`** - Old directory structure removed after migration
-- **`assistant.config.yaml`** - Moved to `config/assistant.yaml` (old file kept as fallback)
+- **`instances/`** - Old directory structure completely removed
+- **`assistant.config.yaml`** - Removed from git tracking (now in `.gitignore`)
+
+### Security
+- ✅ **`secrets/`** directory ignored by git
+- ✅ **`data/`** directory ignored by git  
+- ✅ Only structure (`.gitkeep`, `README.md`) committed
+- ✅ SSH keys and databases never committed
 
 ### Architecture Impact
 - **3-layer separation achieved:**
-  1. **Prompts** = AI instructions (WHAT to do)
-  2. **Configs** = Technical settings (HOW to connect)
-  3. **Data/Secrets** = Runtime state and credentials
+  1. **Prompts** = AI instructions (WHAT to do) - Committed to git
+  2. **Configs** = Technical settings (HOW to connect) - Committed to git
+  3. **Data/Secrets** = Runtime state and credentials - NOT committed (`.gitignore`)
 
 - **Benefits:**
   * Clear separation of concerns
   * Easier to version control (prompts/configs) vs ignore (data/secrets)
   * Scalable structure for multi-instance deployments
   * Simplified adapter logic (no path inference from folder structure)
+  * Security: sensitive data never accidentally committed
 
 ---
 

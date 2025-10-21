@@ -9,14 +9,24 @@ npm-debug.log*
 .env.*
 !/.env.example
 /run/secrets/
+secrets/                     # NEW: Secrets directory (SSH keys, credentials)
+!secrets/.gitkeep            # Keep directory structure
+!secrets/README.md           # Documentation
+!secrets/instances/.gitkeep
 instances/**/ssh_key
 instances/**/ssh_key.pub
 
 # lokálne dáta/DB
-data/
+data/                        # NEW: Data directory (notes.db, vectors.db, logs)
+!data/.gitkeep               # Keep directory structure
+!data/README.md              # Documentation
+!data/instances/.gitkeep
 **/*.db
 **/*.db-*
 **/*.sqlite
+
+# Konfigurácia (fallback)
+assistant.config.yaml        # NEW: Old config file (replaced by config/assistant.yaml)
 
 # ML models cache (auto-downloaded by @xenova/transformers)
 models/
