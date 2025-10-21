@@ -32,6 +32,7 @@ Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Root Directory Cleanup** - Odstránené 4 duplicitné dokumentačné MD súbory
 - **Maintainability** - Jeden súbor pre tracking zmien namiesto N separátnych MD súborov
 - **AI Agent Guidance** - OS-specific command guidelines eliminujú trial-and-error pri SSH príkazoch
+- **Self-Correction** - Odstránený `test/DOCUMENTATION_CONSOLIDATION_SUMMARY.md` (porušoval vlastné pravidlo - zmeny patria do CHANGELOG.md)
 
 ---
 
