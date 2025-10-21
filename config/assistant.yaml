@@ -7,7 +7,7 @@ domains_router:
   semantic:
     enabled: true
     provider: "local"
-    embedding_model: "all-MiniLM-L6-v2"
+    embedding_model: "Alibaba-NLP/gte-multilingual-base"
     models_dir: "./models"
     threshold: 0.70
     auto_extract_from_domains: true
@@ -34,14 +34,14 @@ domains:
     enabled: true
     instructions:
       file: "domains/my-smarthome.md"
-    plugins: ["oh_home", "oh_cabin"]   # Dve inštancie OpenHAB pluginu
+    instances: ["oh_home", "oh_cabin"]   # Dve inštancie OpenHAB pluginu
     tool_prefixes: ["hab_","semantic_","get_","set_"]
 
     router:
       semantic:
         enabled: true
         provider: "local"
-        embedding_model: "all-MiniLM-L6-v2"
+        embedding_model: "Alibaba-NLP/gte-multilingual-base"
         models_dir: "./models"
         threshold: 0.70
         auto_extract_from_instances: true
@@ -58,13 +58,13 @@ domains:
     enabled: true
     instructions:
       file: "domains/my-intranet.md"
-    plugins: ["kidsweb", "standardweb"]  # Dve inštancie OpenWrt pluginu
+    instances: ["kidsweb", "standardweb"]  # Dve inštancie OpenWrt pluginu
     tool_prefixes: ["net_","quota_","web_"]
     router:
       semantic: 
         enabled: true
         provider: "local"
-        embedding_model: "all-MiniLM-L6-v2"
+        embedding_model: "Alibaba-NLP/gte-multilingual-base"
         models_dir: "./models"
         threshold: 0.70
         auto_extract_from_instances: true
@@ -76,8 +76,8 @@ domains:
         inject_into_prompt: true
         provide_to_tools: true
 
-# ── Plugin inštancie (načítajú sa len ak sú v enabled doménach) ──
-plugins:
+# ── Instance konfigurácie (načítajú sa len ak sú v enabled doménach) ──
+instances:
   # OpenHAB plugin inštancie
   - id: "oh_home"
     type: "openhab"

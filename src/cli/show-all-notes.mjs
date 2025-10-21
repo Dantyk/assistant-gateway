@@ -51,7 +51,7 @@ async function showNotesForDomain(domainName, notesInstances) {
     try {
       // Načítaj konfiguráciu inštancie
       const cfg = loadConfig();
-      const instance = cfg.plugins?.find(p => p.id === instanceId);
+      const instance = cfg.instances?.find(p => p.id === instanceId);
       
       if (!instance) {
         console.log(`❌ Instance ${instanceId} not found in config`);

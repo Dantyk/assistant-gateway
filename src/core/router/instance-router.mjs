@@ -9,9 +9,9 @@ import { embeddingService } from '../embedding/embedding-service.mjs';
 async function extractCandidatesFromInstances(domainCfg, cfg) {
   const candidates = [];
   
-  for (const pluginId of (domainCfg.plugins || [])) {
+  for (const pluginId of (domainCfg.instances || [])) {
     try {
-      const pluginCfg = cfg.plugins?.find(p => p.id === pluginId);
+      const pluginCfg = cfg.instances?.find(p => p.id === pluginId);
       if (!pluginCfg?.path) continue;
       
       const examples = [];

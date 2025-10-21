@@ -13,7 +13,7 @@ export function buildPromptForDomain(cfg, domainName, instances) {
   const domMd = d.instructions?.file ? read(abs(root, d.instructions.file)).trim() : '';
   const instMds = [];
   for (const instId of (instances || [])) {
-    const pin = (cfg.plugins || []).find(p => p.id === instId);
+    const pin = (cfg.instances || []).find(p => p.id === instId);
     if (!pin) continue;
     
     // NEW: Instructions now in prompts/instances/{instId}.md

@@ -31,7 +31,7 @@ function readInstanceConfig(instanceId) {
 
 export async function initDispatcher(globalCfg, opts = {}) {
   const only = opts.onlyInstances ? new Set([...opts.onlyInstances]) : null;
-  (globalCfg.plugins || []).forEach(p => {
+  (globalCfg.instances || []).forEach(p => {
     if (!p?.id || !p?.type) return;
     if (only && !only.has(p.id)) return;
 

@@ -31,9 +31,9 @@ export async function semanticQuery(cfg, query) {
 
       let instances = await pickInstancesForDomain(dcfg, cfg, query);
       
-      // If instance router returns null, use all plugins as fallback
+      // If instance router returns null, use all instances as fallback
       if (instances === null) {
-        instances = dcfg.plugins || [];
+        instances = dcfg.instances || [];
       }
       
       results.push({

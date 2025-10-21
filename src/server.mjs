@@ -159,15 +159,15 @@ function buildCallToolDef() {
 // Chat pre 1 doménu (podľa vybraných inštancií) – nástroj: call_tool
 // ───────────────────────────────────────────────────────────────────────────────
 async function runOneDomain({ userInput, domainName, instances }) {
-  // Get domain config to register ALL available plugins for this domain
+  // Get domain config to register ALL available instances for this domain
   const dcfg = (cfg.domains || []).find(x => x.name === domainName);
-  const domainPlugins = dcfg?.plugins || [];
+  const domainInstances = dcfg?.instances || [];
   
   // ALWAYS include global_notes as a system-wide service available to all domains
-  const pluginsToRegister = new Set([...domainPlugins, 'global_notes']);
+  const instancesToRegister = new Set([...domainInstances, 'global_notes']);
   
   // Registruj všetky inštancie pre doménu + global_notes
-  await initDispatcher(cfg, { onlyInstances: pluginsToRegister });
+  await initDispatcher(cfg, { onlyInstances: instancesToRegister });
 
   // System prompt: doménové + inštančné inštrukcie (pre vybrané inštancie)
   const system = buildPromptForDomain(cfg, domainName, instances);
@@ -315,9 +315,9 @@ async function orchestrate(userInput, req) {
     let instances = await pickInstancesForDomain(dcfg, cfg, userInput);
     console.log(`🔍 [ORCHESTRATE] Domain "${dname}" → instances: ${instances ? instances.join(', ') : 'null (AI will decide)'}`);
     
-    // If instance router returns null, use all plugins in domain (AI will decide)
+    // If instance router returns null, use all instances in domain (AI will decide)
     if (instances === null) {
-      instances = dcfg.plugins || [];
+      instances = dcfg.instances || [];
     }
     
     const reply = await runOneDomain({ userInput, domainName: dname, instances });
