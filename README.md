@@ -3,111 +3,63 @@
 Jednoduchý **domáci AI asistent** (Node.js) s jednotným REST rozhraním, ktorý:
 - prijíma prirodzené dopyty,
 - cez **OpenAI Chat Completions + tool calling** rozhodne, _čo_ treba spraviť,
-- zavolá príslušný **plugin** (OpenWrt, openHAB, …) definovaný v **doménach**,
+- zavolá príslušný **plugin** definovaný v **doménach**,
 - spojí výsledky do prehľadnej odpovede a vráti ich web klientovi (PWA).
-
-> Bez Assistants ID – ide priamo cez **chat.completions** s jedným generickým nástrojom `call_tool`.
 
 ---
 
 ## ✨ Hlavné vlastnosti
 
-- **Domény** (napr. `smarthome`, `kidsweb`) definujú, _čo_ riešia a **ktoré pluginy** smú používať.
-- **Pluginy** (napr. `openhab`, `openwrt`, `notes`) poskytujú **operácie**: `get`/`set`/`query`.
-- **Router domén** vie multi-cieľ: „aká je teplota **doma** a **na chate**?“ → rozdelí na dve inštancie.
-- **Notes** (SQLite) – znalostná DB: globálne aj per-doména (napr. mapovanie „obyvačka → Living_Temp“).
-- **Vektorová semantika** (OpenAI embeddings) – lexikón pre mapovanie prirodzených fráz na Item/operáciu.
-- **Jednoduchý web klient** (`/assistant/`) – prompt, TTS, hlasový vstup (ak browser podporuje).
+- **Domény** (`my-smarthome`, `my-intranet`) - Konverzačné témy kombinujúce instance  
+- **Instance** (`oh_home`, `kidsweb`) - Konkrétne konfigurácie pre pluginy  
+- **Pluginy** (`openhab`, `openwrt`, `notes`) - Technologické adaptery  
+- **Notes** (SQLite) - Znalostná DB s vector search (embeddings)  
+- **PWA klient** - Web interface s TTS a hlasovým vstupom
+
+**📖 Detailná architektúra:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)  
+**📁 Štruktúra projektu:** [`PROJECT_STRUCTURE.md`](./PROJECT_STRUCTURE.md)
 
 ---
 
-## 🧱 Architektúra
-
-```
-
-src/
-server.mjs                   # HTTP server + Chat Completions flow
-core/
-loader.mjs                 # načítanie YAML konfigurácií
-prompt/prompt-builder.mjs  # skladba system promptu (len linky) + tool schema
-exec/dispatcher.mjs        # dispatch call_tool -> správny plugin
-router/
-domain-router.mjs        # výber domény/instancie (multi-target podpora)
-instance-router.mjs
-plugins/
-notes-adapter.mjs          # SQLite notes
-openwrt-adapter.mjs        # OpenWrt cez SSH
-openhab-adapter.mjs        # openHAB REST
-public/
-index.html app.js boot.js    # PWA klient
-config/
-assistant.config.yaml        # hlavná konfigurácia servera
-plugins.d/                   # definície pluginov (schémy ops)
-prompts/                     # doménové inštrukcie (MD) – linkované do system promptu
-instances/
-notes/…                      # inštancie Notes (DB DSN)
-openwrt/…                    # inštancie OpenWrt (SSH + príkazy)
-openhab/…                    # inštancie openHAB (BASE_URL, TOKEN, lexicon)
-vecdb/
-index.json                   # vygenerované embeddingy pre semantiku
-scripts/
-check-deps.mjs               # kontrola Node/env
-run.mjs                      # štart servera
-src/cli/
-build-index.mjs              # tvorba vecdb/index.json cez OpenAI embeddings
-
-````
-
----
-
-## 🔧 Požiadavky
-
-- **Node.js 18+**
-- **OpenAI API key**
-- (voliteľne) prístup k OpenWrt (OpenSSH) a openHAB (REST token)
-
----
-
-## 🚀 Rýchly štart
+## 🚀 Quick Start
 
 ```bash
-# 1) klon + závislosti
-git clone https://github.com/<tvoje-username>/assistant-gateway.git
+# Clone
+git clone https://github.com/Dantyk/assistant-gateway
 cd assistant-gateway
-cp .env.example .env
-# vyplň hodnoty v .env (viď nižšie)
 
-npm i
+# Environment
+cp .env.example .env
+# Edit .env - add OPENAI_API_KEY
+
+# Install & Run
+npm install
 npm start
-# Server beží: http://localhost:7777
-# Klient:       http://<IP>:7777/assistant/
-````
+```
+
+Server beží na: **http://localhost:7777**  
+Web klient: **http://localhost:7777/assistant/**
 
 > **Poznámka k `models/` adresáru:**  
-> Pri prvom spustení sa ML modely (napr. `all-MiniLM-L6-v2` pre lokálne embeddings) **automaticky stiahnu** z HuggingFace Hub cez `@xenova/transformers` knižnicu. Adresár `models/` slúži ako cache a **nie je súčasťou Git repozitára** (je v `.gitignore`).
-
-> Pozn.: `postinstall` kontroluje env (strict). Ak inštalácia padne na chýbajúcom `OPENAI_API_KEY`, doplň ho do `.env` a spusti `npm i` znova.
+> Pri prvom spustení sa ML modely (napr. `all-MiniLM-L6-v2`) **automaticky stiahnu** z HuggingFace Hub cez `@xenova/transformers`. Adresár `models/` slúži ako cache a **nie je súčasťou Git repozitára**.
 
 ---
 
-## 🔑 `.env` premenné
+## 🔑 Environment Variables
 
 ```ini
-# OpenAI
-OPENAI_API_KEY=sk-...               # povinné
-OPENAI_MODEL=gpt-4o-mini            # default
-EMBED_MODEL=text-embedding-3-small  # pre vecdb/build-index
+# OpenAI (required)
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-4o-mini
 
-# openHAB (príklady dvoch inštancií)
-OPENHAB_HOME_TOKEN=oh_home_REPLACE
+# OpenHAB instances (optional)
+OPENHAB_HOME_TOKEN=...
 OPENHAB_HOME_BASE_URL=http://192.168.x.x:8080
-
-OPENHAB_CABIN_TOKEN=oh_cabin_REPLACE
+OPENHAB_CABIN_TOKEN=...
 OPENHAB_CABIN_BASE_URL=http://10.10.x.x:8080
 
-# OpenWrt
+# OpenWrt (optional)
 OPENWRT_HOST=192.168.1.233
-OPENWRT_KEY=instances/openwrt/owrt_main/ssh_key   # private key pre SSH (ED25519)
 
 # Server
 PORT=7777
@@ -115,212 +67,184 @@ PORT=7777
 
 ---
 
-## ⚙️ Konfigurácia (YAML)
+## 📁 Project Structure
 
-### `config/assistant.config.yaml` (hlavný súbor)
+```
+src/
+  server.mjs                   # HTTP server + OpenAI orchestration
+  core/                        # Core services (routing, prompt building)
+  plugins/                     # Technology adapters
+    notes/                     # SQLite notes + vector search
+    openhab/                   # OpenHAB REST API
+    openwrt/                   # Generic OpenWrt SSH
+    kidsweb/                   # Specialized OpenWrt (extends openwrt)
 
-* zapína/vypína domény, pripája inštancie, dáva linky na inštrukcie:
+instances/                     # Instance configurations
+  notes/global_notes/
+  openhab/oh_home/, oh_cabin/
+  openwrt/kidsweb/, standardweb/
+
+prompts/                       # AI instructions
+  system_prompt.md
+  domains/                     # Domain-specific instructions
+
+public/                        # PWA client
+assistant.config.yaml          # Main configuration
+```
+
+**📄 Full structure:** [`PROJECT_STRUCTURE.md`](./PROJECT_STRUCTURE.md)
+
+---
+
+## 🏗️ Architecture
+
+**3-layer hierarchy:**
+1. **Domains** → Conversational topics (e.g., "my-smarthome", "my-intranet")
+2. **Instances** → Concrete configurations (e.g., "oh_home", "kidsweb")
+3. **Plugins** → Technology adapters (e.g., "openhab", "openwrt", "notes")
+
+**Example:**
+```yaml
+Domain: my-smarthome
+  ├─ Instance: oh_home (plugin: openhab)
+  └─ Instance: oh_cabin (plugin: openhab)
+
+Domain: my-intranet
+  ├─ Instance: kidsweb (plugin: kidsweb - extends openwrt)
+  └─ Instance: standardweb (plugin: openwrt)
+```
+
+**📖 Detailed architecture:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)
+
+---
+
+## 🔧 Configuration
+
+### Main Config (`assistant.config.yaml`)
 
 ```yaml
-server:
-  rate_limit_per_min: 120
-  cors_allow_origins: []
-  trust_proxy: true
-  temperature: 0.2
-
 domains:
-  - name: smarthome
+  - name: "my-smarthome"
     enabled: true
-    instructions_file: "config/prompts/domains/smarthome.md"
-    plugins: ["openhab", "notes"]
-    instances:
-      - ref: oh_home
-      - ref: oh_cabin
-    notes:
-      - ref: smarthome_notes
-    semantic:
-      enabled: true
-      index_file: "vecdb/index.json"
+    instructions:
+      file: "domains/my-smarthome.md"
+    plugins: ["oh_home", "oh_cabin"]
 
-  - name: kidsweb
+  - name: "my-intranet"
     enabled: true
-    instructions_file: "config/prompts/domains/kidsweb.md"
-    plugins: ["openwrt", "notes"]
-    instances:
-      - ref: owrt_main
-    notes:
-      - ref: kidsweb_notes
-    semantic:
-      enabled: true
-      index_file: "vecdb/index.json"
+    instructions:
+      file: "domains/my-intranet.md"
+    plugins: ["kidsweb", "standardweb"]
+
+plugins:
+  - id: "oh_home"
+    type: "openhab"
+    path: "./instances/openhab/oh_home"
+  
+  - id: "kidsweb"
+    type: "kidsweb"  # Specialized adapter (extends openwrt)
+    path: "./instances/openwrt/kidsweb"
 ```
 
-### Pluginy (schémy operácií)
+### Instance Config (`instances/{type}/{id}/config.yaml`)
 
-`config/plugins.d/openwrt.yaml`, `config/plugins.d/personal-notes.yaml`, `config/plugins.d/openhab.yaml` – definujú názvy nástrojov (capabilities) a ich parametre (get/set). Dispatcher z tohto generuje zoznam názvov, ktoré smie LLM volať cez `call_tool`.
-
-### Inštancie
-
-* **openHAB**: `instances/openhab/oh_home/config.yaml` + `instructions.md` + `lexicon.yaml`
-* **OpenWrt**: `instances/openwrt/owrt_main/config.yaml` + `instructions.md` + `ssh.mjs` (helper)
-* **Notes**: `instances/notes/*/config.yaml` (DSN pre SQLite, tabuľka, stĺpce)
-
----
-
-## 🧠 Prompt & Semantika
-
-* **System prompt** používa len **linky** na MD súbory (žiadne embedované romány).
-* **Doména** môže mať vlastné inštrukcie (napr. `config/prompts/domains/smarthome.md`) a agreguje aj **instrukcie pluginov**, ktoré používa.
-* **Semantika**: `npm run build-index` vygeneruje `vecdb/index.json` (embeddingy lexikónu).
-  Otázka „aká je teplota v obývačke doma a na chate?“ → router vyberie doménu `smarthome`, rozdelí na **oh_home** a **oh_cabin**, pre každú nájde z `lexicon.yaml` správne Items a zavolá `get`.
-
----
-
-## 🌐 Web klient
-
-* statické súbory pod `/assistant/`:
-
-  * `index.html` – UI
-  * `app.js` – volá `/assistant/api/command`
-  * `boot.js` – registrácia SW len v „secure contexte“
-
-> Ak ideš cez **HTTP** v LAN, CSP je už nastavené, aby to fungovalo (helmet má vypnuté COOP/COEP a uvoľnené zdroje pre `cdn.jsdelivr.net`).
-
----
-
-## 🔌 API
-
-### `POST /assistant/api/command`
-
-```jsonc
-{ "input": "aká je teplota v obývačke doma a na chate?" }
+```yaml
+driver: openhab  # or openwrt, kidsweb, notes
+instructions_file: "./{instance_id}.md"
+connection:
+  http:
+    base_url: "${OPENHAB_HOME_BASE_URL}"
+    token: "${OPENHAB_HOME_TOKEN}"
+semantic:
+  provider: "local"  # or "openai"
+  embedding_model: "all-MiniLM-L6-v2"
+ops:
+  get:
+    items_list: { args: {} }
+    item_get: { args: { item: "string" } }
+  set:
+    item_set: { args: { item: "string", value: "string" } }
 ```
 
-**Odpoveď**
+---
 
-```jsonc
+## 🐳 Docker
+
+```bash
+# Build
+docker build -t assistant-gateway .
+
+# Run
+docker run -d \
+  -p 7777:7777 \
+  -v $(pwd)/data:/app/data \
+  -v $(pwd)/instances:/app/instances \
+  --env-file .env \
+  --name assistant-gateway \
+  assistant-gateway
+```
+
+---
+
+## 📚 Documentation
+
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** - Detailed architecture (domains, instances, plugins, vector search)
+- **[PROJECT_STRUCTURE.md](./PROJECT_STRUCTURE.md)** - Complete file structure
+- **[CHANGELOG.md](./CHANGELOG.md)** - Version history and changes
+- **[src/plugins/notes/README.md](./src/plugins/notes/README.md)** - Notes API documentation
+- **[src/plugins/openwrt/README.md](./src/plugins/openwrt/README.md)** - OpenWrt adapter guide
+
+---
+
+## 🔌 API Endpoints
+
+### Chat Completions
+```bash
+POST /v1/chat/completions
+Content-Type: application/json
+
 {
-  "status": "completed",
-  "reply": "Obývačka (dom): 22.1 °C\nObývačka (chata): 19.8 °C",
-  "tools": [
-    { "id":"...", "name":"hab_get_item", "out": { "ok":true, "value": 22.1 } },
-    { "id":"...", "name":"hab_get_item", "out": { "ok":true, "value": 19.8 } }
-  ]
+  "messages": [
+    {"role": "user", "content": "zapni svetlo v obývačke"}
+  ],
+  "stream": false
 }
 ```
 
----
-
-## 🔐 OpenWrt – SSH kľúče (OpenSSH)
-
-Na routri maj **iba OpenSSH** na porte 22.
-
-```sh
-# na RPi:
-ssh-keygen -t ed25519 -f instances/openwrt/owrt_main/ssh_key -N ""
-
-# na routri (jednorazovo s heslom):
-ssh root@192.168.1.233 'mkdir -p /root/.ssh && chmod 700 /root/.ssh'
-ssh root@192.168.1.233 'touch /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys'
-ssh root@192.168.1.233 'cat >> /root/.ssh/authorized_keys' < instances/openwrt/owrt_main/ssh_key.pub
-
-# test:
-ssh -i instances/openwrt/owrt_main/ssh_key \
-  -o IdentitiesOnly=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no \
-  root@192.168.1.233 'echo OK'
-```
-
-> Ak si mal Dropbear: vypni ho (`uci set dropbear.main.enable='0'; uci commit;`), používaj len `sshd`.
+### PWA Client
+- **GET** `/assistant/` - Web interface
 
 ---
 
-## 🏠 openHAB – REST
-
-* `OPENHAB_*_BASE_URL` napr. `http://192.168.x.x:8080`
-* `OPENHAB_*_TOKEN` – personal API token.
-* Test:
+## 🛠️ Development
 
 ```bash
-curl -H "Authorization: Bearer $OPENHAB_HOME_TOKEN" \
-     "$OPENHAB_HOME_BASE_URL/rest/items/Living_Temperature"
-```
+# Install dependencies
+npm install
 
-Lexikón (`instances/openhab/oh_home/lexicon.yaml`) mapuje miestnosti a synonyma na Items.
+# Run server
+npm start
 
----
+# Run with custom port
+PORT=8080 npm start
 
-## 🧩 Pridanie domény / pluginu
-
-1. **Plugin**: pridaj YAML do `config/plugins.d/` (mená nástrojov, parametre, get/set).
-2. **Inštancia** pluginu: `instances/<plugin>/<instance>/config.yaml` (+ prípadné inštrukcie/lexikón).
-3. **Doména**: zapíš do `assistant.config.yaml` – `enabled: true`, `plugins`, `instances`, `notes`, `instructions_file`.
-4. `npm run build-index` (ak si menil lexikón).
-5. `npm start`.
-
----
-
-## 🧪 Multi-target dotazy
-
-Router vie rozdeliť dopyt medzi viac inštancií tej istej domény:
-
-* „aká je teplota v obývačke **doma** a **na chate**?“
-  → doména `smarthome` → inštancie `oh_home` + `oh_cabin` → dve volania `hab_get_item`.
-
----
-
-## 🛡️ Bezpečnosť
-
-* `.gitignore` blokuje `.env`, databázy a SSH kľúče.
-* **OpenSSH** – odporúčame vypnúť heslá (`PasswordAuthentication no`) po úspešnom nastavení kľúčov.
-* Server beží len v LAN; pre verejný prístup použi reverzný proxy (Nginx + TLS).
-
----
-
-## 🧰 Troubleshooting
-
-* **Missing env / install padá**: doplň `.env` alebo odstráň `--strict` z `postinstall`.
-* **„Cannot open database because the directory does not exist“**: skontroluj DSN v notes inštancii. Naša `notes-adapter.mjs` mkdir-uje pre `file:./…`, no ak máš absolútnu cestu mimo projektu, vytvor adresár ručne.
-* **HTTPS/CSP problémy v prehliadači**: používaj `http://` v LAN, helmet má vypnuté COOP/COEP; ak ideš cez HTTPS, dodrž „trustworthy origin“ (certifikát).
-* **SSH občas „Connection refused“**: uisti sa, že beží iba `sshd` (nie Dropbear), neprebieha reštart; `ss -lntp | grep :22`.
-
----
-
-## 🐳 (Voliteľné) Docker
-
-*(ak chceš Docker, pridáme `Dockerfile` a `docker-compose.yml`; momentálne beží ako `node` appka.)*
-
----
-
-## 📦 Skripty
-
-```jsonc
-"scripts": {
-  "start": "node scripts/run.mjs",
-  "check-deps": "node scripts/check-deps.mjs",
-  "postinstall": "node scripts/check-deps.mjs --strict",
-  "build-index": "node src/cli/build-index.mjs"
-}
+# Test instance configuration
+node test/test-single-command.mjs
 ```
 
 ---
 
-## ⬆️ GitHub push
+## 📝 License
 
-```bash
-git add -A
-git commit -m "Domains+plugins, router, configs, UI"
-git pull --rebase origin main
-git push -u origin main
-```
-
-Ak ťa pýta heslo, vlož **Personal Access Token** (PAT). Alebo použi `gh auth login`.
+MIT
 
 ---
 
-## Licencia
+## 🤝 Contributing
 
-MIT (alebo uprav podľa potreby).
+Contributions welcome! Please read [ARCHITECTURE.md](./ARCHITECTURE.md) first to understand the project structure.
 
-```
+---
 
-::contentReference[oaicite:0]{index=0}
+**Version:** 1.0.0  
+**Last updated:** 2025-10-21

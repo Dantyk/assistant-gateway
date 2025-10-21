@@ -6,6 +6,40 @@ Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2025-10-21] - Final Documentation Cleanup & README Modernization
+
+### Added
+- **`README.md`** - Kompletne prepísaný README s odkazmi na ARCHITECTURE.md
+  - Stručný prehľad projektu bez duplicity s ARCHITECTURE.md
+  - Odkazy na všetky relevantné dokumentačné súbory
+  - Aktualizovaná štruktúra projektu (plugin directories)
+  - Quick start, Docker setup, API endpoints
+
+### Changed
+- **`ARCHITECTURE.md`** - Pridaná sekcia "Vector Search Implementation" (78 lines)
+  - Vector Store komponenty
+  - Embedding Service workflow
+  - Konfigurácia a performance metriky
+  - Best practices pre semantic search
+
+- **`Dockerfile`** - Aktualizované pre novú štruktúru:
+  - Port: 8088 → 7777
+  - Pridaný `openssh-client` (pre router SSH)
+  - COPY: pridané `prompts/`, `instances/`, `assistant.config.yaml`
+  - CMD: `npm start` → `node src/server.mjs`
+
+### Removed
+- **`VECTOR_SEARCH_SUMMARY.md`** - Obsah integrovaný do ARCHITECTURE.md
+- **`instances/openwrt/kidsweb/ssh.mjs`** - Duplicitný kód (funkcionalita v openwrt-adapter)
+- **`instances/openwrt/standardweb/ssh.mjs`** - Duplicitný kód
+
+### Improvements
+- **Documentation References** - README odkazuje na ARCHITECTURE.md namiesto duplicity
+- **Code Consolidation** - ssh.mjs funkcie exportované z openwrt-adapter.mjs
+- **Structure Clarity** - README diagram zobrazuje nové plugin directories
+
+---
+
 ## [2025-10-21] - Major Project Restructuring
 
 ### Added

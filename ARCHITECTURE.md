@@ -132,3 +132,91 @@ plugins:
 ✅ **Jedna doména = viacero inštancií** (aj z rôznych pluginov)
 ✅ **my-smarthome** = oh_home + oh_cabin
 ✅ **my-intranet** = kidsweb + standardweb
+
+---
+
+## Vector Search Implementation
+
+### Prehľad
+
+Notes plugin podporuje **sémantické vyhľadávanie** pomocou vektorových embeddings (cosine similarity). Používa OpenAI embeddings alebo lokálne modely pre generovanie vektorov.
+
+### Komponenty
+
+#### 1. Vector Store (`src/core/vector/vector-store.mjs`)
+- Samostatná SQLite databáza (`vectors.db`)
+- Ukladá embedding vektory pre každú poznámku
+- Cosine similarity search
+- Automatické ukladanie/mazanie vektorov
+
+**Schema:**
+```sql
+CREATE TABLE embeddings (
+  key TEXT PRIMARY KEY,
+  embedding BLOB NOT NULL,
+  created_at INTEGER
+);
+```
+
+#### 2. Embedding Service (`src/core/embedding/embedding-service.mjs`)
+- **OpenAI provider**: `text-embedding-3-small` (1536 dimensions)
+- **Local provider**: `@xenova/transformers` + `all-MiniLM-L6-v2` (384 dimensions)
+- Automatický download a cache modelov do `models/`
+
+#### 3. Notes Adapter Integration
+- `note_set` → generuje embedding → uloží do vectors.db
+- `notes_semantic_search` → query embedding → cosine similarity → výsledky
+- `note_delete` → vymaže embedding
+- `notes_reindex_vectors` → bulk regeneration všetkých embeddingov
+
+### Konfigurácia
+
+```yaml
+# instances/notes/global_notes/config.yaml
+semantic:
+  provider: "openai"                     # "openai" alebo "local"
+  embedding_model: "text-embedding-3-small"
+  models_dir: "./models"                 # Pre lokálne modely
+  
+  vector_search:
+    enabled: true                        # Povoliť vector search
+    dimension: 1536                      # text-embedding-3-small = 1536
+    min_score: 0.5                       # Minimálna cosine similarity
+```
+
+### Workflow
+
+```
+1. note_set("my-intranet:device_007n7", "Davidov mobil")
+   → Generate embedding [0.12, -0.34, ...]
+   → Store in vectors.db
+
+2. notes_semantic_search("zariadenia patriace Davidovi")
+   → Generate query embedding
+   → Cosine similarity search v vectors.db
+   → Return top results (score > 0.5)
+
+3. note_delete("my-intranet:device_007n7")
+   → Delete from notes.db
+   → Delete from vectors.db
+```
+
+### Performance
+
+- **Embedding generation**: ~100-300ms (OpenAI), ~500ms (local)
+- **Search latency**: ~50ms (SQLite cosine similarity)
+- **Reindexing**: ~730ms pre 3 poznámky (OpenAI)
+
+### Best Practices
+
+✅ **Semantic search** - Pre natural language queries  
+✅ **Prefix search** - Pre structured key filtering (`notes_search(prefix="my-intranet:")`)  
+✅ **Reindex** - Po upgrade embedding modelu alebo migrácii  
+✅ **Min score** - Filter irelevantných výsledkov (default: 0.5)
+
+### Future Improvements
+
+- Lokálny model caching pre offline použitie
+- Automatické reindexovanie pri zmene config
+- Hybrid search (vector + fulltext)
+
