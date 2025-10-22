@@ -278,14 +278,25 @@ async function orchestrate(userInput, req) {
     }
   } : null;
   
-  // IP-based SSO: If actor is unknown or just IP, try to resolve from IP mapping
+  // Multi-tier authentication:
+  // 1. Cookie-based (already in actor from resolveActor)
+  // 2. IP-based SSO (fallback if no cookie)
+  // 3. Manual login (if no IP mapping exists)
+  
   const clientIp = req.ip || req.socket?.remoteAddress;
-  if ((actor === 'unknown' || actor.includes(':')) && clientIp) {
+  const hasCookie = parseCookie(req.headers?.cookie || '')['user_id'];
+  
+  // Only use IP-SSO if no cookie is set
+  if (!hasCookie && (actor === 'unknown' || actor.includes(':'))) {
     const ipBasedUser = await resolveUserFromIP(clientIp, cfg.auth, notesPlugin);
     if (ipBasedUser) {
-      console.log(`🔐 [IP-SSO] Resolved user from IP ${clientIp}: ${ipBasedUser}`);
+      console.log(`🔐 [IP-SSO] Resolved user from IP ${clientIp}: ${ipBasedUser} (no cookie)`);
       actor = ipBasedUser;
+    } else {
+      console.log(`⚠️  [IP-SSO] No mapping for IP ${clientIp} - user must login manually`);
     }
+  } else if (hasCookie) {
+    console.log(`🍪 [AUTH] Using cookie-based auth: ${actor}`);
   }
   
   console.log(`👤 [ORCHESTRATE] Final actor: ${actor}`);
@@ -476,6 +487,63 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     console.log(`Error: ${e.message || e}`);
     console.log('═══════════════════════════════════════════════════════════════');
     console.log('');
+    return res.status(500).json({ error: String(e.message || e) });
+  }
+});
+
+// ───────────────────────────────────────────────────────────────────────────────
+// WHO AM I - Get current user info
+// ───────────────────────────────────────────────────────────────────────────────
+app.get(['/api/whoami', '/assistant/api/whoami'], async (req, res) => {
+  try {
+    // Get global_notes plugin
+    await initDispatcher(cfg, { onlyInstances: ['global_notes'] });
+    const notesReg = global.REGISTRY?.['global_notes'];
+    
+    const notesPlugin = notesReg ? {
+      operations: {
+        note_get: async (args) => {
+          return await notesReg.adapter.handle({
+            instanceId: notesReg.id,
+            instancePath: notesReg.path,
+            instanceConfig: notesReg.config,
+            op: 'note_get',
+            args,
+            globalCfg: cfg
+          });
+        }
+      }
+    } : null;
+    
+    // Resolve actor (cookie first, then IP)
+    let actor = resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
+    const clientIp = req.ip || req.socket?.remoteAddress;
+    const hasCookie = parseCookie(req.headers?.cookie || '')['user_id'];
+    
+    let authMethod = 'unknown';
+    
+    // Multi-tier resolution
+    if (hasCookie) {
+      authMethod = 'cookie';
+    } else if (actor === 'unknown' || actor.includes(':')) {
+      const ipBasedUser = await resolveUserFromIP(clientIp, cfg.auth, notesPlugin);
+      if (ipBasedUser) {
+        actor = ipBasedUser;
+        authMethod = 'ip-sso';
+      }
+    }
+    
+    // Resolve role
+    const role = await resolveUserRole({ actor, req, notesPlugin }, cfg.auth);
+    
+    return res.json({
+      user: actor,
+      role: role,
+      ip: clientIp,
+      authMethod: authMethod,
+      requiresLogin: authMethod === 'unknown'
+    });
+  } catch (e) {
     return res.status(500).json({ error: String(e.message || e) });
   }
 });
