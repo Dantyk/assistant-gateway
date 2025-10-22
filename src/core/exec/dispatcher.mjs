@@ -51,6 +51,9 @@ export async function initDispatcher(globalCfg, opts = {}) {
       adapter,
     };
   });
+  
+  // Expose REGISTRY on global for access from other modules
+  global.REGISTRY = REGISTRY;
 }
 
 function assertOpAllowed(instanceCfg, op) {

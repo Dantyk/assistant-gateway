@@ -16,6 +16,7 @@ import { pickInstancesForDomain } from './core/router/instance-router.mjs';
 import { buildPromptForDomain } from './core/prompt/prompt-builder.mjs';
 import { route as newRoute } from './router/route.mjs';
 import { embeddingService } from './core/embedding/embedding-service.mjs';
+import { resolveUserRole } from './core/auth/role-resolver.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -248,12 +249,42 @@ async function orchestrate(userInput, req) {
   
   // Get global_notes plugin for domain caching
   await initDispatcher(cfg, { onlyInstances: ['global_notes'] });
-  const notesPlugin = global.__DISPATCHER__?.['global_notes'];
+  const notesReg = global.REGISTRY?.['global_notes'];
+  
+  // Create operations wrapper for notes plugin
+  const notesPlugin = notesReg ? {
+    operations: {
+      note_get: async (args) => {
+        return await notesReg.adapter.handle({
+          instanceId: notesReg.id,
+          instancePath: notesReg.path,
+          instanceConfig: notesReg.config,
+          op: 'note_get',
+          args,
+          globalCfg: cfg
+        });
+      },
+      note_set: async (args) => {
+        return await notesReg.adapter.handle({
+          instanceId: notesReg.id,
+          instancePath: notesReg.path,
+          instanceConfig: notesReg.config,
+          op: 'note_set',
+          args,
+          globalCfg: cfg
+        });
+      }
+    }
+  } : null;
+  
+  // Resolve user role from auth config
+  const role = await resolveUserRole({ actor, req, notesPlugin }, cfg.auth);
+  console.log(`🔐 [ORCHESTRATE] Resolved role: ${role}`);
   
   // Build context for new router
   const ctx = {
     actor,
-    role: 'parent', // TODO: resolve from auth
+    role,
     priors: {
       lastDomain: async (who) => {
         if (!cfg.domains_router?.learning?.enabled || !who) return null;
@@ -395,9 +426,43 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
   try {
     const input = req.body?.input;
     if (!input || typeof input !== 'string') return res.status(400).json({ error: 'input.required' });
+    
+    // Log request info including user/role details
+    const actor = req.headers['x-user-id'] 
+      || req.cookies?.user_id 
+      || req.headers['x-device-id']
+      || req.ip 
+      || req.socket?.remoteAddress 
+      || 'unknown';
+    const userAgent = req.headers['user-agent'] || 'unknown';
+    const timestamp = new Date().toISOString();
+    
+    console.log('');
+    console.log('═══════════════════════════════════════════════════════════════');
+    console.log(`📥 [REQUEST] ${timestamp}`);
+    console.log(`👤 Actor: ${actor}`);
+    console.log(`🌐 IP: ${req.ip || req.socket?.remoteAddress || 'unknown'}`);
+    console.log(`🔑 X-User-ID: ${req.headers['x-user-id'] || 'not set'}`);
+    console.log(`🍪 Cookie user_id: ${req.cookies?.user_id || 'not set'}`);
+    console.log(`🖥️  User-Agent: ${userAgent.substring(0, 80)}${userAgent.length > 80 ? '...' : ''}`);
+    console.log(`💬 Input: "${input.substring(0, 100)}${input.length > 100 ? '...' : ''}"`);
+    console.log('───────────────────────────────────────────────────────────────');
+    
     const reply = await orchestrate(input, req);
+    
+    console.log('───────────────────────────────────────────────────────────────');
+    console.log(`📤 [RESPONSE] ${new Date().toISOString()}`);
+    console.log(`✅ Reply length: ${reply?.length || 0} chars`);
+    console.log('═══════════════════════════════════════════════════════════════');
+    console.log('');
+    
     return res.json({ status: 'completed', reply });
   } catch (e) {
+    console.log('───────────────────────────────────────────────────────────────');
+    console.log(`❌ [ERROR] ${new Date().toISOString()}`);
+    console.log(`Error: ${e.message || e}`);
+    console.log('═══════════════════════════════════════════════════════════════');
+    console.log('');
     return res.status(500).json({ error: String(e.message || e) });
   }
 });
