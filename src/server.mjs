@@ -14,6 +14,8 @@ import { initDispatcher, dispatchToolCall } from './core/exec/dispatcher.mjs';
 import { pickDomains, saveDomainChoice } from './core/router/domain-router.mjs';
 import { pickInstancesForDomain } from './core/router/instance-router.mjs';
 import { buildPromptForDomain } from './core/prompt/prompt-builder.mjs';
+import { route as newRoute } from './router/route.mjs';
+import { embeddingService } from './core/embedding/embedding-service.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -248,64 +250,109 @@ async function orchestrate(userInput, req) {
   await initDispatcher(cfg, { onlyInstances: ['global_notes'] });
   const notesPlugin = global.__DISPATCHER__?.['global_notes'];
   
-  // Try to pick domain (may return null if AI needs to decide)
-  let domains = await pickDomains(userInput, cfg, actor, notesPlugin);
-  console.log(`📂 [ORCHESTRATE] Picked domain(s): ${domains ? domains.map(d => d.name).join(', ') : 'null (AI will decide)'}`);
-
-  
-  // If router returns null, let AI decide via system prompt
-  if (domains === null) {
-    // Build system prompt with domain selection instructions
-    const systemPromptPath = './prompts/system_prompt.md';
-    let systemPrompt = '';
-    try {
-      systemPrompt = await fs.promises.readFile(systemPromptPath, 'utf-8');
-    } catch (error) {
-      console.warn('[orchestrate] Failed to load system_prompt.md:', error.message);
-    }
-    
-    // Get list of available domains
-    const validDomains = (cfg.domains || []).filter(d => d.enabled).map(d => d.name);
-    const domainList = validDomains.join(', ');
-    
-    // Ask AI to select domain
-    const domainSelectionMsg = [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: `Vyber doménu pre túto otázku: "${userInput}"\n\nDostupné domény: ${domainList}\n\nOdpovedz IBA názvom domény bez vysvetlenia (napr. "my-smarthome" alebo "my-intranet").` }
-    ];
-    
-    const aiDomainChoice = await openai.chat.completions.create({
-      model,
-      messages: domainSelectionMsg,
-      temperature: 0.1,
-      max_tokens: 30
-    });
-    
-    let selectedDomain = aiDomainChoice.choices?.[0]?.message?.content?.trim().toLowerCase();
-    
-    // Parse AI response - extract domain name from various formats
-    for (const domain of validDomains) {
-      if (selectedDomain.includes(domain)) {
-        selectedDomain = domain;
-        break;
+  // Build context for new router
+  const ctx = {
+    actor,
+    role: 'parent', // TODO: resolve from auth
+    priors: {
+      lastDomain: async (who) => {
+        if (!cfg.domains_router?.learning?.enabled || !who) return null;
+        const learning = cfg.domains_router.learning;
+        const key = learning.notes?.key?.replace('${actor}', who) || `profile.${who}.last_domain`;
+        try {
+          if (notesPlugin?.operations?.notes_get) {
+            const result = await notesPlugin.operations.notes_get({ key });
+            return result?.value || null;
+          }
+        } catch (error) {
+          console.warn('[orchestrate] Failed to load prior domain:', error.message);
+        }
+        return null;
+      }
+    },
+    capabilities: {
+      match: (domainObj, text) => {
+        // Simple capability matching from domain config
+        const caps = domainObj?.signals?.capabilities || {};
+        const allow = Array.isArray(caps.allow) ? caps.allow : [];
+        const deny = Array.isArray(caps.deny) ? caps.deny : [];
+        const msg = String(text || '').toLowerCase();
+        
+        const includesAny = (arr) => arr.some(t => msg.includes(String(t || '').toLowerCase()));
+        
+        if (deny.length && includesAny(deny)) return 0;
+        if (allow.length) return includesAny(allow) ? 1 : 0.5;
+        return 1;
+      }
+    },
+    semantic: {
+      similarity: async (text, domainObj) => {
+        const semanticConfig = cfg.domains_router?.semantic;
+        if (!semanticConfig?.enabled || semanticConfig.provider !== 'local') {
+          return 0;
+        }
+        
+        try {
+          const domainName = domainObj?.name ?? String(domainObj);
+          
+          // Generate embeddings
+          const queryEmb = await embeddingService.generateQueryEmbedding(text, semanticConfig);
+          const domainEmb = await embeddingService.generateQueryEmbedding(domainName, semanticConfig);
+          
+          // Cosine similarity
+          let dot = 0, normA = 0, normB = 0;
+          for (let i = 0; i < queryEmb.length; i++) {
+            dot += queryEmb[i] * domainEmb[i];
+            normA += queryEmb[i] * queryEmb[i];
+            normB += domainEmb[i] * domainEmb[i];
+          }
+          const sim = dot / (Math.sqrt(normA) * Math.sqrt(normB));
+          return sim;
+        } catch (e) {
+          console.warn('[orchestrate] Semantic similarity failed:', e.message);
+          return 0;
+        }
       }
     }
+  };
+  
+  // Use new router
+  let routerResult;
+  try {
+    console.log('🔀 [ORCHESTRATE] Using new policy-aware router...');
+    routerResult = await newRoute(userInput, cfg, ctx);
+    console.log(`📂 [ORCHESTRATE] Router result:`, JSON.stringify(routerResult, null, 2));
+  } catch (error) {
+    console.error('[orchestrate] New router failed, falling back to old router:', error);
+    // Fallback to old router
+    let domains = await pickDomains(userInput, cfg, actor, notesPlugin);
+    console.log(`📂 [ORCHESTRATE] Picked domain(s) (fallback): ${domains ? domains.map(d => d.name).join(', ') : 'null'}`);
     
-    // Validate AI selection
-    if (selectedDomain && validDomains.includes(selectedDomain)) {
-      domains = [selectedDomain];
-      // Save AI's choice for future caching
-      await saveDomainChoice(actor, selectedDomain, cfg, notesPlugin);
-    } else {
-      console.warn(`[orchestrate] Invalid domain selected, using fallback: ${validDomains[0]}`);
-      domains = [validDomains[0]];
+    if (domains === null) {
+      domains = [cfg.domains_router?.fallback_domain || 'general'];
     }
+    if (!Array.isArray(domains)) {
+      domains = [domains].filter(Boolean);
+    }
+    
+    routerResult = { domain: domains[0] || 'general', score: 0, reason: 'fallback' };
+  }
+  
+  // Handle disambiguation
+  if (routerResult?.action === 'ask_user') {
+    console.log('❓ [ORCHESTRATE] Disambiguation required');
+    // For now, use first option or fallback
+    const fallbackDomain = routerResult.options?.[0] || cfg.domains_router?.fallback_domain || 'general';
+    routerResult = { domain: fallbackDomain, score: 0, reason: 'disambiguation_auto_fallback' };
+  }
+  
+  // Save domain choice for learning
+  if (routerResult.domain && actor) {
+    await saveDomainChoice(actor, routerResult.domain, cfg, notesPlugin);
   }
   
   // Ensure domains is always an array
-  if (!Array.isArray(domains)) {
-    domains = [domains].filter(Boolean);
-  }
+  const domains = [routerResult.domain].filter(Boolean);
 
   const tasks = domains.map(async (dname) => {
     const dcfg = (cfg.domains || []).find(x => x.name === dname);
