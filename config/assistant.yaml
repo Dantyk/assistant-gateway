@@ -18,7 +18,10 @@ auth:
   
   roles:
     - id: "admin"
-      members_from: ["header.X-User-ID in admins_list", "cookie.user_id in admins_list"]
+      members_from:
+        - "header.X-User-ID in admins_list"
+        - "cookie.user_id in admins_list"
+        - "actor in admins_list"
     - id: "parent"
       members_from: ["global_notes.profile.${actor}.is_parent == true"]
     - id: "guest"
