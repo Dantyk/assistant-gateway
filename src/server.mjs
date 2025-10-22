@@ -17,6 +17,7 @@ import { buildPromptForDomain } from './core/prompt/prompt-builder.mjs';
 import { route as newRoute } from './router/route.mjs';
 import { embeddingService } from './core/embedding/embedding-service.mjs';
 import { resolveUserRole } from './core/auth/role-resolver.mjs';
+import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -244,8 +245,8 @@ async function runOneDomain({ userInput, domainName, instances }) {
 // ───────────────────────────────────────────────────────────────────────────────
 async function orchestrate(userInput, req) {
   console.log(`\n🎯 [ORCHESTRATE] User input: "${userInput}"`);
-  const actor = resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
-  console.log(`👤 [ORCHESTRATE] Actor: ${actor}`);
+  let actor = resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
+  console.log(`👤 [ORCHESTRATE] Initial actor: ${actor}`);
   
   // Get global_notes plugin for domain caching
   await initDispatcher(cfg, { onlyInstances: ['global_notes'] });
@@ -276,6 +277,18 @@ async function orchestrate(userInput, req) {
       }
     }
   } : null;
+  
+  // IP-based SSO: If actor is unknown or just IP, try to resolve from IP mapping
+  const clientIp = req.ip || req.socket?.remoteAddress;
+  if ((actor === 'unknown' || actor.includes(':')) && clientIp) {
+    const ipBasedUser = await resolveUserFromIP(clientIp, cfg.auth, notesPlugin);
+    if (ipBasedUser) {
+      console.log(`🔐 [IP-SSO] Resolved user from IP ${clientIp}: ${ipBasedUser}`);
+      actor = ipBasedUser;
+    }
+  }
+  
+  console.log(`👤 [ORCHESTRATE] Final actor: ${actor}`);
   
   // Resolve user role from auth config
   const role = await resolveUserRole({ actor, req, notesPlugin }, cfg.auth);

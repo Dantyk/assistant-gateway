@@ -1,6 +1,57 @@
 const $ = s => document.querySelector(s);
 const LS_THREAD = 'assistant_thread_id';
+const LS_USER = 'assistant_user_id';
 let sending = false;
+
+// Load saved user on page load
+window.addEventListener('DOMContentLoaded', () => {
+  const savedUser = localStorage.getItem(LS_USER);
+  if (savedUser) {
+    const select = $('#userSelect');
+    if (select) select.value = savedUser;
+    updateUserCookie(savedUser);
+  }
+});
+
+// Save user selection
+document.addEventListener('DOMContentLoaded', () => {
+  const saveBtn = $('#saveUser');
+  const userSelect = $('#userSelect');
+  
+  if (saveBtn && userSelect) {
+    saveBtn.addEventListener('click', () => {
+      const userId = userSelect.value;
+      if (!userId) {
+        alert('Prosím vyber užívateľa.');
+        return;
+      }
+      localStorage.setItem(LS_USER, userId);
+      updateUserCookie(userId);
+      log(`<b>✓ Prihlásený ako:</b> ${userId}`);
+      $('#status').textContent = `Prihlásený: ${userId}`;
+    });
+    
+    // Auto-save on change
+    userSelect.addEventListener('change', () => {
+      const userId = userSelect.value;
+      if (userId) {
+        localStorage.setItem(LS_USER, userId);
+        updateUserCookie(userId);
+        $('#status').textContent = `Prihlásený: ${userId}`;
+      }
+    });
+  }
+});
+
+function updateUserCookie(userId) {
+  if (userId) {
+    // Set cookie for 1 year
+    document.cookie = `user_id=${userId}; path=/; max-age=31536000`;
+  } else {
+    // Clear cookie
+    document.cookie = 'user_id=; path=/; max-age=0';
+  }
+}
 
 function setBusy(b) {
   sending = b;

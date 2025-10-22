@@ -1,6 +1,21 @@
 instructions_root: "./prompts"
 
 auth:
+  # IP-based Single Sign-On (SSO)
+  # Maps IP addresses to user IDs for automatic authentication
+  # This prevents manual user selection in the UI
+  ip_to_user_map:
+    "192.168.1.74": "lubo"       # Ľubo's desktop
+    "192.168.1.100": "daniel"    # Daniel's laptop
+    "192.168.1.101": "mama"      # Mama's tablet
+  
+  # CIDR-based user mapping (for dynamic IPs)
+  ip_cidr_to_user:
+    - cidr: "192.168.1.10/32"
+      user: "danka"
+    - cidr: "192.168.1.200/29"   # Range 192.168.1.200-207
+      user: "guest"
+  
   roles:
     - id: "admin"
       members_from: ["header.X-User-ID in admins_list", "cookie.user_id in admins_list"]

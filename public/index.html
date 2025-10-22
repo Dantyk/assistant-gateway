@@ -36,6 +36,22 @@
 <body>
   <div class="card">
     <h1>Domáci asistent</h1>
+    
+    <!-- User Selection -->
+    <div class="row" style="margin-bottom: 12px;">
+      <label class="switch" style="flex: 1; min-width: 200px;">
+        <span class="ico">👤</span>
+        <select id="userSelect" style="background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; flex: 1; font-size: 16px;">
+          <option value="">-- Vyber užívateľa --</option>
+          <option value="lubo">Lubo (Admin)</option>
+          <option value="mama">Mama (Parent)</option>
+          <option value="daniel">Daniel</option>
+          <option value="danka">Danka (Kid)</option>
+        </select>
+      </label>
+      <button id="saveUser" class="btn" style="height: 44px;">Uložiť</button>
+    </div>
+    
     <div class="row">
       <input id="input" class="prompt" type="text" placeholder="Napr.: Ukáž blokované zariadenia" />
       <button id="send" class="btn btn-primary">Odoslať</button>
