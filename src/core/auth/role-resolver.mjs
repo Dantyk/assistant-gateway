@@ -76,6 +76,22 @@ async function evaluateRule(rule, context) {
     }
   }
   
+  
+  // Rule: "actor in admins_list" - Check resolved actor (from IP-SSO, cookie, etc.)
+  if (rule.startsWith('actor ')) {
+    const match = rule.match(/^actor\s+in\s+([^\s]+)$/);
+    if (match) {
+      const [, listName] = match;
+      if (!actor || actor === 'unknown') return false;
+      
+      // Load list from notes
+      const admins = await loadList(listName, notesPlugin);
+      console.log(`[role-resolver] Checking actor "${actor}" in list "${listName}":`, admins);
+      const result = admins.includes(String(actor));
+      console.log(`[role-resolver] Actor check result: ${result}`);
+      return result;
+    }
+  }
   // Rule: "global_notes.profile.${actor}.is_parent == true"
   if (rule.startsWith('global_notes.')) {
     const match = rule.match(/^global_notes\.(.+?)\s*==\s*(.+)$/);
