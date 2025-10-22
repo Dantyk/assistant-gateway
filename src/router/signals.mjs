@@ -17,10 +17,26 @@ function bm25Score(text, keywords, k1 = 1.5, b = 0.75) {
   const avgDocLen = 10; // predpokladaná priemerná dĺžka
 
   let totalScore = 0;
+  let matchedKeywords = 0;
 
   for (const kw of keywords) {
-    const tf = tokens.filter(t => t.includes(kw)).length;
+    // Match logika:
+    // 1) Token obsahuje keyword (substring)
+    // 2) Keyword obsahuje token (substring)
+    // 3) Spoločný prefix ≥ 5 znakov (stem matching pre slovenčinu)
+    const tf = tokens.filter(t => {
+      if (t.includes(kw) || kw.includes(t)) return true;
+      // Common prefix check (min 5 chars)
+      const minLen = Math.min(t.length, kw.length);
+      if (minLen < 5) return false;
+      for (let i = 0; i < minLen; i++) {
+        if (t[i] !== kw[i]) return i >= 5;
+      }
+      return minLen >= 5;
+    }).length;
     if (tf === 0) continue;
+
+    matchedKeywords++;
 
     // Zjednodušené BM25 (bez IDF, lebo nemáme korpus)
     const norm = (k1 * ((1 - b) + b * (docLen / avgDocLen)));
@@ -28,8 +44,14 @@ function bm25Score(text, keywords, k1 = 1.5, b = 0.75) {
     totalScore += score;
   }
 
-  // Normalizuj na 0-1 (max možný score = počet keywords)
-  return Math.min(1, totalScore / keywords.length);
+  if (matchedKeywords === 0) return 0;
+
+  // Normalizuj: každý matchnutý keyword prispeje max ~1.0
+  // Finálne skóre: min(1, avg_score_per_matched_kw * boost)
+  const avgScore = totalScore / matchedKeywords;
+  const boost = Math.min(1, matchedKeywords / 3); // boost ak matchlo viac keywords
+  
+  return Math.min(1, avgScore * (0.5 + boost));
 }
 
 /**

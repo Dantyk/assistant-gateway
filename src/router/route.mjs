@@ -1,128 +1,187 @@
 // src/router/route.mjs
-// Hlavný router: spája RBAC + signals + scorer + disambig
+// Hlavný router: spája RBAC + signals + prior + capability + semantic + scorer + disambig
 
+import { loadConfig } from '../core/loader.mjs';
 import { resolveRole, filterEligibleDomains } from './rbac.mjs';
 import { computeSignals } from './signals.mjs';
 import { scoreAndRank } from './scorer.mjs';
 import { checkDisambiguation } from './disambig.mjs';
 
 /**
- * Získa semantic similarity (ak je dostupné v ctx)
- * @param {string} message - Správa používateľa
- * @param {Object} domain - Domain objekt
- * @param {Object} ctx - Context (môže obsahovať ctx.semantic)
- * @returns {number} Similarity score 0-1
+ * Získaj semantic similarity (ak je dostupná v ctx).
+ * Môže byť asynchrónna.
  */
-function getSemanticSimilarity(message, domain, ctx) {
-  if (!ctx.semantic?.similarity) {
-    return 0; // Semantic engine nie je dostupný
-  }
-
+async function getSemanticSimilarity(message, domainObj, ctx) {
+  if (!ctx?.semantic?.similarity) return 0;
   try {
-    // ctx.semantic.similarity(msg, domainName) -> number
-    return ctx.semantic.similarity(message, domain.name);
-  } catch (e) {
+    // Preferuj volanie s objektom domény; fallback na názov
+    const res = await ctx.semantic.similarity(message, domainObj || domainObj?.name || '');
+    return typeof res === 'number' ? res : 0;
+  } catch {
     return 0;
   }
 }
 
 /**
- * Získa prior (posledná doména používateľa)
- * @param {Object} ctx - Context (môže obsahovať ctx.lastDomain)
- * @param {string} domainName - Názov domény
- * @returns {number} Prior score 0-1
+ * Získaj prior poslednej domény.
+ * Podporuje:
+ *  - ctx.lastDomain === "my-intranet" (sync)
+ *  - ctx.priors.lastDomain(actor) -> Promise<string|null> (async)
  */
-function getPrior(ctx, domainName) {
-  if (!ctx.lastDomain) return 0;
+async function getPrior(ctx, domainName) {
+  if (!ctx) return 0;
 
-  // Ak lastDomain === domainName -> prior 1, inak 0
-  // (jednoduchá verzia; môžeš pridať recency bias)
-  return ctx.lastDomain === domainName ? 1 : 0;
+  // sync forma
+  if (ctx.lastDomain && typeof ctx.lastDomain === 'string') {
+    return ctx.lastDomain === domainName ? 1 : 0;
+  }
+
+  // async forma cez priors
+  if (ctx.priors?.lastDomain && ctx.actor) {
+    try {
+      const last = await ctx.priors.lastDomain(ctx.actor);
+      return last === domainName ? 1 : 0;
+    } catch {
+      return 0;
+    }
+  }
+  return 0;
 }
 
 /**
- * Hlavný routing: vráti najlepšiu doménu alebo žiada disambiguáciu
- * @param {string} message - Správa používateľa
- * @param {Object} config - Celá konfigurácia (assistant.yaml)
- * @param {Object} ctx - Context { role?, semantic?, lastDomain?, requestedCapabilities? }
- * @returns {Object} { domain: string, score: number } alebo { action: "ask_user", ... }
+ * Jednoduchý capability gating:
+ * - ak sa v texte nachádza čokoľvek z `deny` → 0
+ * - ak `allow` nie je prázdne:
+ *     - aspoň jedna allow kapacita v texte → 1
+ *     - inak → 0.5 (neisté)
+ * - ak allow prázdne → 1 (neutrálny)
+ * Možné prepísať cez ctx.capabilities.match(domainObj, message) (ak je k dispozícii).
  */
-export function route(message, config, ctx = {}) {
-  const authPolicies = config.auth || {};
+function capabilityMatch(message, domainObj, ctx) {
+  if (ctx?.capabilities?.match) {
+    // umožníš plugovať presný matcher podľa pluginov
+    try {
+      const v = ctx.capabilities.match(domainObj, message);
+      const num = Number(v);
+      return Number.isFinite(num) ? num : 0;
+    } catch {
+      /* fallthrough */
+    }
+  }
+
+  const caps = domainObj?.signals?.capabilities || {};
+  const allow = Array.isArray(caps.allow) ? caps.allow : [];
+  const deny  = Array.isArray(caps.deny)  ? caps.deny  : [];
+
+  const msg = String(message || '').toLowerCase();
+  const includesAny = (arr) => arr.some(t => msg.includes(String(t || '').toLowerCase()));
+
+  if (deny.length && includesAny(deny)) return 0;
+  if (allow.length) return includesAny(allow) ? 1 : 0.5;
+  return 1;
+}
+
+/**
+ * Načítaj config, ak nebol dodaný.
+ */
+function ensureConfig(configMaybe) {
+  if (configMaybe && typeof configMaybe === 'object') return configMaybe;
+  return loadConfig(); // použije src/core/loader.mjs (config/assistant.yaml)
+}
+
+/**
+ * Hlavný routing: vráti najlepšiu doménu alebo žiada disambiguáciu.
+ * Kompatibilita:
+ *  - route(message, ctx)  -> sám načíta config
+ *  - route(message, config, ctx)
+ */
+export async function route(message, configOrCtx, ctxMaybe) {
+  // Overload: rozlíš či druhý argument je config alebo rovno ctx
+  let config, ctx;
+  if (ctxMaybe === undefined) {
+    // volanie: route(message, ctx)
+    ctx = configOrCtx || {};
+    config = ensureConfig(null);
+  } else {
+    // volanie: route(message, config, ctx)
+    config = ensureConfig(configOrCtx);
+    ctx = ctxMaybe || {};
+  }
+
   const routerConfig = config.domains_router || {};
-  const allDomains = config.domains || [];
+  const allDomains = Array.isArray(config.domains) ? config.domains : [];
 
-  // 1. RBAC: filter eligible domains
-  const userRole = resolveRole(ctx);
-  const eligibleDomains = filterEligibleDomains(allDomains, authPolicies, userRole);
+  // 1) RBAC pre-filter
+  const userRole = resolveRole(ctx); // implementované v rbac.mjs (napr. ctx.role || 'guest')
+  const eligibleDomains = filterEligibleDomains(allDomains, config.auth || {}, userRole);
 
-  if (eligibleDomains.length === 0) {
-    // Žiadna doména nie je dostupná -> fallback
+  if (!eligibleDomains.length) {
     const fallback = routerConfig.fallback_domain || 'general';
-    return { domain: fallback, score: 0, reason: 'no_eligible_domains' };
+    return { domain: fallback, score: 0, reason: 'no_eligible_domains', all: [] };
   }
-
   if (eligibleDomains.length === 1) {
-    // Len 1 eligible doména -> vráť ju
-    return { domain: eligibleDomains[0].name, score: 1, reason: 'single_eligible' };
+    return { domain: eligibleDomains[0].name, score: 1, reason: 'single_eligible', all: [
+      { domainName: eligibleDomains[0].name, score: 1, semantic: 0, signals: 0, prior: 1, capability: 1 }
+    ] };
   }
 
-  // 2. Vytvor kandidátov
+  // 2) Kandidáti a skóre z čiastkov
   const weights = routerConfig.router?.scoring?.weights || {};
+  const candidates = [];
+  for (const domainObj of eligibleDomains) {
+    const [signals, semantic, prior] = await Promise.all([
+      Promise.resolve(computeSignals(message, domainObj, ctx) || { keyword: 0, regex: 0, capability: 0 }),
+      getSemanticSimilarity(message, domainObj, ctx),
+      getPrior(ctx, domainObj.name)
+    ]);
 
-  const candidates = eligibleDomains.map(domain => {
-    const signals = computeSignals(message, domain, ctx);
-    const semantic = getSemanticSimilarity(message, domain, ctx);
-    const prior = getPrior(ctx, domain.name);
-
-    return {
-      domainName: domain.name,
-      semantic,
-      signals,
-      prior
+    // Normalizuj signály na čísla a drž objektový tvar očakávaný scorerom
+    const s = {
+      keyword: Number(signals?.keyword) || 0,
+      regex: Number(signals?.regex) || 0,
+      capability: Number(signals?.capability) || 0
     };
-  });
 
-  // 3. Score a zoraď
-  const ranked = scoreAndRank(candidates, weights);
+    candidates.push({
+      domainName: domainObj.name,
+      semantic: Number(semantic) || 0,
+      signals: s,
+      prior: Number(prior) || 0
+    });
+  }
 
-  // 4. Disambiguácia
+  // 3) Score & rank
+  const ranked = scoreAndRank(candidates, weights); // očakáva polia: semantic, signals, prior, capability
+
+  // 4) Disambiguácia (ak je zapnutá a top-2 sú blízko)
   const disambig = checkDisambiguation(ranked, routerConfig, allDomains);
   if (disambig) {
-    return disambig; // { action: "ask_user", message, options }
+    // očakávaný tvar: { action: "ask_user", message, options, all? }
+    if (!disambig.all) disambig.all = ranked;
+    return disambig;
   }
 
-  // 5. Vráť najlepšieho kandidáta
+  // 5) Výsledok alebo fallback
   const best = ranked[0];
-
-  if (!best || best.score === 0) {
-    // Žiadny kandidát nemá skóre -> fallback
+  if (!best || !(best.score > 0)) {
     const fallback = routerConfig.fallback_domain || 'general';
-    return { domain: fallback, score: 0, reason: 'no_match' };
+    return { domain: fallback, score: 0, reason: 'no_match', all: ranked };
   }
-
-  return {
-    domain: best.domainName,
-    score: best.score,
-    reason: 'scored'
-  };
+  return { domain: best.domainName, score: best.score, reason: 'scored', all: ranked };
 }
 
 /**
- * Helper: route s fallback na general
- * @param {string} message - Správa používateľa
- * @param {Object} config - Konfigurácia
- * @param {Object} ctx - Context
- * @returns {Object} { domain: string, score: number } (vždy vráti doménu)
+ * Helper: route s tvrdým fallbackom na general ak príde disambiguation.
+ * (užitočné v neinteraktívnom režime)
  */
-export function routeWithFallback(message, config, ctx = {}) {
-  const result = route(message, config, ctx);
-
-  if (result.action === 'ask_user') {
-    // Nemôžeme interaktívne pýtať -> fallback
-    const fallback = config.domains_router?.fallback_domain || 'general';
-    return { domain: fallback, score: 0, reason: 'disambiguation_fallback' };
+export async function routeWithFallback(message, configOrCtx, ctxMaybe) {
+  const res = await route(message, configOrCtx, ctxMaybe);
+  if (res?.action === 'ask_user') {
+    const config = ctxMaybe === undefined ? ensureConfig(null) : ensureConfig(configOrCtx);
+    const fb = config?.domains_router?.fallback_domain || 'general';
+    return { domain: fb, score: 0, reason: 'disambiguation_fallback', all: res.all || [] };
   }
-
-  return result;
+  return res;
 }
+
+export default { route, routeWithFallback };

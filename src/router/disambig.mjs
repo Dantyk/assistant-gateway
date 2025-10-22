@@ -84,10 +84,7 @@ export function checkDisambiguation(rankedCandidates, config, allDomains = []) {
   return {
     action: 'ask_user',
     message: hints.length > 0 ? `${message}\n\n**Hints:**\n${hints.map(h => `- ${h}`).join('\n')}` : message,
-    options: [
-      { domain: best.domainName, score: best.score },
-      { domain: second.domainName, score: second.score }
-    ],
+    options: [best.domainName, second.domainName],
     delta
   };
 }

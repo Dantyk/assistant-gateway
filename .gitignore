@@ -20,6 +20,10 @@ npm-debug.log*
 !/secrets/instances/
 !/secrets/instances/.gitkeep
 
+# databázy vektorových vyhľadávacích nástrojov
+/vectordb/**                 # ignoruj všetko v vectordb
+!/vectordb/                  # ale priečinok samotný nech je verzovaný
+
 # (voliteľné – poistka na zaletené kľúče kdekoľvek)
 **/id_rsa
 **/id_ecdsa
