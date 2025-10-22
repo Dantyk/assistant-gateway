@@ -23,6 +23,7 @@
   .btn-primary{background:var(--accent);border-color:var(--accent)}
   .btn-primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
   .btn-icon{width:56px;min-width:56px;padding:0;justify-content:center;font-size:22px}
+  .btn-small{height:40px;font-size:14px;padding:0 14px}
   .switch{display:inline-flex;align-items:center;gap:10px;height:56px;padding:0 14px;border:1px solid var(--line);border-radius:14px;background:#1f2937;color:var(--text);user-select:none;cursor:pointer}
   .switch input{appearance:none;width:22px;height:22px;border-radius:6px;border:1px solid var(--line);display:grid;place-items:center;background:var(--bg)}
   .switch input:checked{background:var(--accent)}
@@ -31,25 +32,52 @@
   .log{margin-top:16px;display:flex;flex-direction:column;gap:8px;max-height:62vh;overflow:auto}
   .item{padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
   .item pre{background:var(--bg);border:1px solid var(--line);padding:8px;border-radius:12px;overflow:auto}
+  
+  /* Auth UI */
+  .auth-bar{display:flex;gap:10px;align-items:center;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);margin-bottom:12px;flex-wrap:wrap}
+  .auth-info{flex:1;min-width:200px;font-size:15px}
+  
+  /* Login Dialog */
+  .dialog-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.7);display:none;align-items:center;justify-content:center;z-index:1000}
+  .dialog{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px;max-width:400px;width:90%}
+  .dialog h2{margin:0 0 16px 0;font-size:20px}
+  .dialog select{width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:16px;margin-bottom:16px}
+  .dialog .row{justify-content:flex-end}
 </style>
 </head>
 <body>
+  <!-- Login Dialog (shown when requiresLogin=true) -->
+  <div id="loginDialog" class="dialog-overlay">
+    <div class="dialog">
+      <h2>🔐 Prihlásenie</h2>
+      <p style="opacity: 0.8; margin-bottom: 16px;">Vyber svoj účet:</p>
+      <select id="userSelect">
+        <option value="">-- Vyber užívateľa --</option>
+        <option value="lubo">Lubo (Admin)</option>
+        <option value="mama">Mama (Parent)</option>
+        <option value="daniel">Daniel</option>
+        <option value="danka">Danka (Kid)</option>
+      </select>
+      <div class="row">
+        <button id="loginBtn" class="btn btn-primary">Prihlásiť sa</button>
+      </div>
+    </div>
+  </div>
+
   <div class="card">
     <h1>Domáci asistent</h1>
     
-    <!-- User Selection -->
-    <div class="row" style="margin-bottom: 12px;">
-      <label class="switch" style="flex: 1; min-width: 200px;">
-        <span class="ico">👤</span>
-        <select id="userSelect" style="background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; flex: 1; font-size: 16px;">
-          <option value="">-- Vyber užívateľa --</option>
-          <option value="lubo">Lubo (Admin)</option>
-          <option value="mama">Mama (Parent)</option>
-          <option value="daniel">Daniel</option>
-          <option value="danka">Danka (Kid)</option>
-        </select>
-      </label>
-      <button id="saveUser" class="btn" style="height: 44px;">Uložiť</button>
+    <!-- Auth Info Bar -->
+    <div class="auth-bar">
+      <div id="authInfo" class="auth-info">
+        Načítavam autentifikáciu...
+      </div>
+      <button id="switchUser" class="btn btn-small" style="display: none;">
+        👤 Prepnúť užívateľa
+      </button>
+      <button id="logout" class="btn btn-small" style="display: none;">
+        🚪 Odhlásiť sa
+      </button>
     </div>
     
     <div class="row">
@@ -65,7 +93,7 @@
     <div class="log" id="log"></div>
   </div>
 <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js"></script>
-<script src="/assistant/app.js?v=13"></script>
+<script src="/assistant/app.js?v=14"></script>
 <script src="/assistant/boot.js"></script>
 </body>
 </html>

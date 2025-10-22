@@ -1,64 +1,138 @@
 const $ = s => document.querySelector(s);
 const LS_THREAD = 'assistant_thread_id';
-const LS_USER = 'assistant_user_id';
 let sending = false;
+let currentAuth = null; // Stores whoami result
 
-// Load saved user on page load
-window.addEventListener('DOMContentLoaded', () => {
-  const savedUser = localStorage.getItem(LS_USER);
-  if (savedUser) {
-    const select = $('#userSelect');
-    if (select) select.value = savedUser;
-    updateUserCookie(savedUser);
-  }
+// Auto-detect authentication on page load
+window.addEventListener('DOMContentLoaded', async () => {
+  await checkAuth();
+  updateAuthUI();
 });
 
-// Save user selection
+// Check authentication via /api/whoami
+async function checkAuth() {
+  try {
+    const resp = await fetch('/assistant/api/whoami');
+    if (resp.ok) {
+      currentAuth = await resp.json();
+      console.log('[AUTH] Current auth:', currentAuth);
+      return currentAuth;
+    }
+  } catch (err) {
+    console.error('[AUTH] Failed to check whoami:', err);
+  }
+  currentAuth = null;
+  return null;
+}
+
+// Update UI based on auth state
+function updateAuthUI() {
+  const authInfo = $('#authInfo');
+  const loginDialog = $('#loginDialog');
+  const switchUserBtn = $('#switchUser');
+  const logoutBtn = $('#logout');
+  
+  if (!currentAuth || currentAuth.requiresLogin) {
+    // Show login dialog
+    if (loginDialog) loginDialog.style.display = 'flex';
+    if (authInfo) authInfo.innerHTML = '⚠️ <b>Vyžaduje sa prihlásenie</b>';
+    if (switchUserBtn) switchUserBtn.style.display = 'none';
+    if (logoutBtn) logoutBtn.style.display = 'none';
+    return;
+  }
+  
+  // Hide login dialog
+  if (loginDialog) loginDialog.style.display = 'none';
+  
+  // Display current user and auth method
+  const { user, role, authMethod, ip } = currentAuth;
+  let methodIcon = '🔐';
+  let methodText = '';
+  
+  if (authMethod === 'cookie') {
+    methodIcon = '🍪';
+    methodText = 'cookie';
+  } else if (authMethod === 'ip-sso') {
+    methodIcon = '🌐';
+    methodText = `IP: ${ip}`;
+  }
+  
+  if (authInfo) {
+    authInfo.innerHTML = `${methodIcon} <b>${user}</b> <span style="opacity: 0.7;">(${role})</span> <span style="opacity: 0.5; font-size: 12px;">${methodText}</span>`;
+  }
+  
+  // Show/hide switch user and logout buttons
+  if (switchUserBtn) {
+    switchUserBtn.style.display = authMethod === 'cookie' ? 'inline-flex' : 'none';
+  }
+  if (logoutBtn) {
+    logoutBtn.style.display = authMethod === 'cookie' ? 'inline-flex' : 'none';
+  }
+}
+
+// Login handler
 document.addEventListener('DOMContentLoaded', () => {
-  const saveBtn = $('#saveUser');
+  const loginBtn = $('#loginBtn');
   const userSelect = $('#userSelect');
   
-  if (saveBtn && userSelect) {
-    saveBtn.addEventListener('click', () => {
+  if (loginBtn && userSelect) {
+    loginBtn.addEventListener('click', async () => {
       const userId = userSelect.value;
       if (!userId) {
         alert('Prosím vyber užívateľa.');
         return;
       }
-      localStorage.setItem(LS_USER, userId);
-      updateUserCookie(userId);
+      
+      // Set cookie
+      document.cookie = `user_id=${userId}; path=/; max-age=31536000`;
+      
+      // Re-check auth
+      await checkAuth();
+      updateAuthUI();
+      
       log(`<b>✓ Prihlásený ako:</b> ${userId}`);
-      $('#status').textContent = `Prihlásený: ${userId}`;
-    });
-    
-    // Auto-save on change
-    userSelect.addEventListener('change', () => {
-      const userId = userSelect.value;
-      if (userId) {
-        localStorage.setItem(LS_USER, userId);
-        updateUserCookie(userId);
-        $('#status').textContent = `Prihlásený: ${userId}`;
-      }
     });
   }
 });
 
-function updateUserCookie(userId) {
-  if (userId) {
-    // Set cookie for 1 year
-    document.cookie = `user_id=${userId}; path=/; max-age=31536000`;
-  } else {
-    // Clear cookie
-    document.cookie = 'user_id=; path=/; max-age=0';
+// Logout handler
+document.addEventListener('DOMContentLoaded', () => {
+  const logoutBtn = $('#logout');
+  
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+      // Clear cookie
+      document.cookie = 'user_id=; path=/; max-age=0';
+      
+      // Re-check auth
+      await checkAuth();
+      updateAuthUI();
+      
+      log('<b>✓ Odhlásený</b>');
+    });
   }
-}
+});
+
+// Switch user handler
+document.addEventListener('DOMContentLoaded', () => {
+  const switchUserBtn = $('#switchUser');
+  
+  if (switchUserBtn) {
+    switchUserBtn.addEventListener('click', () => {
+      const loginDialog = $('#loginDialog');
+      if (loginDialog) loginDialog.style.display = 'flex';
+    });
+  }
+});
+
 
 function setBusy(b) {
   sending = b;
   $('#send').disabled = b;
   $('#mic').disabled = b;
   $('#input').disabled = b;
-  $('#status').textContent = b ? 'Odosielam...' : 'Pripravené.';
+  const statusText = b ? 'Odosielam...' : (currentAuth ? `Pripravené (${currentAuth.user})` : 'Pripravené');
+  $('#status').textContent = statusText;
 }
 
 function log(html) {
