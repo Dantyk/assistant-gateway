@@ -52,7 +52,7 @@ domains_router:
   semantic:
     enabled: true
     provider: "local"
-    embedding_model: "Alibaba-NLP/gte-multilingual-base"
+    embedding_model: "Xenova/paraphrase-multilingual-MiniLM-L12-v2"
     models_dir: "./models"
     threshold:
       keep_cache: 0.88

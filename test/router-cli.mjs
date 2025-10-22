@@ -49,7 +49,19 @@ const wantJson = !!args.json;
 const semanticUrl = args['semantic-url'] || null;
 
 // ---------- build ctx passed to router ----------
-function mkCtx() {
+async function mkCtx() {
+  // Load config for semantic settings
+  let config;
+  try {
+    config = loadConfig();
+  } catch (e) {
+    console.warn('[WARN] Could not load config:', e.message);
+    config = {};
+  }
+
+  const semanticConfig = config.domains_router?.semantic;
+  const useLocalEmbeddings = !semanticUrl && semanticConfig?.enabled && semanticConfig?.provider === 'local';
+
   const ctx = {
     actor,
     role,
@@ -61,21 +73,51 @@ function mkCtx() {
     capabilities: {
       match: (domainObj, text) => 1
     },
-    // Semantic similarity: optional http call to local embedder; otherwise 0.
+    // Semantic similarity: local embeddings or HTTP call
     semantic: {
       similarity: async (text, domainObj) => {
-        if (!semanticUrl) return 0;
-        try {
-          const res = await fetch(semanticUrl.replace(/\/+$/,'') + '/similarity', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ text, domain: domainObj?.name ?? domainObj })
-          });
-          const j = await res.json();
-          return typeof j.score === 'number' ? j.score : 0;
-        } catch (e) {
-          return 0;
+        // Option 1: Use local embedding service
+        if (useLocalEmbeddings) {
+          try {
+            const domainName = domainObj?.name ?? String(domainObj);
+            const queryEmb = await embeddingService.generateQueryEmbedding(text, semanticConfig);
+            
+            // For simplicity, generate embedding for domain name and compare
+            // In production, you'd cache domain embeddings or use examples
+            const domainEmb = await embeddingService.generateQueryEmbedding(domainName, semanticConfig);
+            
+            // Cosine similarity
+            let dot = 0, normA = 0, normB = 0;
+            for (let i = 0; i < queryEmb.length; i++) {
+              dot += queryEmb[i] * domainEmb[i];
+              normA += queryEmb[i] * queryEmb[i];
+              normB += domainEmb[i] * domainEmb[i];
+            }
+            const sim = dot / (Math.sqrt(normA) * Math.sqrt(normB));
+            return sim;
+          } catch (e) {
+            console.warn('[WARN] Local embedding failed:', e.message);
+            return 0;
+          }
         }
+        
+        // Option 2: HTTP call to external embedder
+        if (semanticUrl) {
+          try {
+            const res = await fetch(semanticUrl.replace(/\/+$/,'') + '/similarity', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ text, domain: domainObj?.name ?? domainObj })
+            });
+            const j = await res.json();
+            return typeof j.score === 'number' ? j.score : 0;
+          } catch (e) {
+            return 0;
+          }
+        }
+        
+        // Option 3: No semantic support
+        return 0;
       }
     }
   };
@@ -85,25 +127,29 @@ function mkCtx() {
 // ---------- dynamic import of router ----------
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const routerPath = resolve(__dirname, '..', 'src', 'router', 'route.mjs');
+const embeddingPath = resolve(__dirname, '..', 'src', 'core', 'embedding', 'embedding-service.mjs');
+const loaderPath = resolve(__dirname, '..', 'src', 'core', 'loader.mjs');
 
-let route;
+let route, embeddingService, loadConfig;
 try {
   ({ route } = await import(routerPath));
+  ({ embeddingService } = await import(embeddingPath));
+  ({ loadConfig } = await import(loaderPath));
 } catch (err) {
-  console.error(`[ERROR] Could not import router at ${routerPath}.
-Make sure the file exists (src/router/route.mjs) and exports:  export async function route(message, ctx) { ... }
+  console.error(`[ERROR] Could not import required modules.
 
 Original error:`, err.message || err);
   process.exit(2);
 }
 
 // ---------- run ----------
-const ctx = mkCtx();
+const ctx = await mkCtx();
 let result;
 try {
   result = await route(message, ctx);
 } catch (e) {
   console.error('[ERROR] route() threw:', e?.message || e);
+  if (e?.stack) console.error(e.stack);
   process.exit(3);
 }
 

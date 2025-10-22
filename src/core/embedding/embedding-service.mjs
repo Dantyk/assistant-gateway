@@ -91,8 +91,16 @@ async function generateLocalEmbeddings(model, texts) {
   // Create or reuse pipeline for feature extraction
   if (!model.pipeline) {
     console.log(`[embedding] Loading transformers pipeline for: ${model.name}`);
-    model.pipeline = await pipeline('feature-extraction', `sentence-transformers/${model.name}`, {
-      cache_dir: model.path
+    
+    // Determine HuggingFace model path
+    // sentence-transformers models use "sentence-transformers/" prefix
+    // Other models (like Alibaba-NLP) use direct path
+    const hfModelPath = model.name.startsWith('sentence-transformers/') 
+      ? model.name 
+      : (model.name.includes('/') ? model.name : `sentence-transformers/${model.name}`);
+    
+    model.pipeline = await pipeline('feature-extraction', hfModelPath, {
+      cache_dir: path.dirname(model.path)  // Use parent dir for caching
     });
   }
   

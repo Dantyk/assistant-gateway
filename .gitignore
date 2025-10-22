@@ -24,6 +24,11 @@ npm-debug.log*
 /vectordb/**                 # ignoruj všetko v vectordb
 !/vectordb/                  # ale priečinok samotný nech je verzovaný
 
+# embedding modely (veľké súbory, sťahujú sa pri prvom použití)
+/models/**                   # ignoruj všetky stiahnuté modely
+!/models/                    # ale priečinok samotný nech je verzovaný
+!/models/README.md
+
 # (voliteľné – poistka na zaletené kľúče kdekoľvek)
 **/id_rsa
 **/id_ecdsa

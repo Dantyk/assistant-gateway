@@ -1,21 +1,25 @@
 // test/test-bm25.mjs - Debug BM25 scoring
 
-const text = "zapni roletu v obývačke";
-const keywords = ["roleta","žalúzia"];
+import { computeSignals } from '../src/router/signals.mjs';
 
-const tokens = text.toLowerCase().split(/\s+/);
+const text = "zapni svetlo v kuchyni";
+const domain = {
+  name: "my-smarthome",
+  signals: {
+    keywords: {
+      positive: ["svetlo","svetlá","žiarovka"],
+      negative: ["wifi","ssid"]
+    },
+    regex: ['(zapni|vypni)\\s+(svetlo|svetl[oa])'],
+    capabilities: {
+      allow: ["lights"],
+      deny: []
+    }
+  }
+};
+
 console.log("Text:", text);
-console.log("Tokens:", tokens);
-console.log("Keywords:", keywords);
-
-console.log("\n includes test:");
-console.log('"roletu".includes("roleta"):', "roletu".includes("roleta"));
-console.log('"roleta".includes("roletu"):', "roleta".includes("roletu"));
-console.log('"roletu".startsWith("roleta"):', "roletu".startsWith("roleta"));
-
-for (const kw of keywords) {
-  const matches = tokens.filter(t => t.includes(kw) || kw.includes(t));
-  console.log(`  "${kw}" matches:`, matches);
-  const starts = tokens.filter(t => t.startsWith(kw) || kw.startsWith(t));
-  console.log(`  "${kw}" startsWith:`, starts);
-}
+console.log("Domain:", domain.name);
+console.log("\nSignals result:");
+const result = computeSignals(text, domain);
+console.log(JSON.stringify(result, null, 2));
