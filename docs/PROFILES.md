@@ -1,508 +1,1013 @@
-# Profiles & Capability-Based Routing
+# Profiles Guide# Profiles & Capability-Based Routing
 
-> **Status:** Design Specification v1.0  
+
+
+Táto príručka vysvetľuje, ako definovať a používať **profiles** v novej capability-based architektúre.> **Status:** Design Specification v1.0  
+
 > **Date:** 2025-10-26  
-> **Author:** System Architecture
 
-## Table of Contents
+> **Design spec:** Pozri [PROFILES_DESIGN.md](PROFILES_DESIGN.md) pre detailný design document.> **Author:** System Architecture
 
-1. [Overview](#overview)
+
+
+## Čo je Profile?## Table of Contents
+
+
+
+**Profile** je užívateľský kontext, ktorý nahradil staré "domény". Profile určuje:1. [Overview](#overview)
+
 2. [Problem Statement](#problem-statement)
-3. [Core Concepts](#core-concepts)
-4. [Profile Model](#profile-model)
-5. [Capability Model](#capability-model)
-6. [Profile Stack](#profile-stack)
-7. [Planner Architecture](#planner-architecture)
+
+- **Kontext konverzácie** - o čom sa bavíme (smarthome, intranet, systém)3. [Core Concepts](#core-concepts)
+
+- **Dostupné adaptery** - ktoré adaptery preferovať (cez tags)4. [Profile Model](#profile-model)
+
+- **Prompt fragments** - inštrukcie pre LLM špecifické pre kontext5. [Capability Model](#capability-model)
+
+- **Default adapter** - predvolený adaptér ak score je podobné6. [Profile Stack](#profile-stack)
+
+- **Fallback profile** - záložný profil (zvyčajne `global`)7. [Planner Architecture](#planner-architecture)
+
 8. [ACL Integration](#acl-integration)
-9. [API Contracts](#api-contracts)
+
+## Profile vs Doména (MIGRÁCIA)9. [API Contracts](#api-contracts)
+
 10. [Migration Guide](#migration-guide)
-11. [Examples](#examples)
 
----
+### Staré (Domain-based)11. [Examples](#examples)
 
-## Overview
+```yaml
+
+domains:---
+
+  - name: "my-smarthome"
+
+    plugins: ["oh_home", "oh_cabin"]## Overview
+
+```
 
 This document specifies the **capability- and profile-based routing architecture** for the Assistant Gateway. The new architecture replaces the current domain-based routing with a more flexible, capability-oriented approach.
 
-### Goals
+**Problémy:**
 
-✅ **Capability-based routing** - Intent → Capability → Adapter selection  
+- ❌ Široké kategórie (celá "smarthome" vs konkrétna capability)### Goals
+
+- ❌ Žiadne RBAC (všetci môžu všetko v doméne)
+
+- ❌ Ťažká disambiguácia (oh_home vs oh_cabin)✅ **Capability-based routing** - Intent → Capability → Adapter selection  
+
 ✅ **Profile abstraction** - Lightweight user/context-based preferences  
-✅ **Profile stack** - Primary profile with global fallback  
-✅ **ACL enforcement** - Capability-based access control  
-✅ **Backward compatibility** - Shim layer for existing domain configs  
-✅ **Deterministic scoring** - Tags, affinity, lexicon signals  
 
----
+### Nové (Profile-based)✅ **Profile stack** - Primary profile with global fallback  
 
-## Problem Statement
+```yaml✅ **ACL enforcement** - Capability-based access control  
 
-### Current Architecture Issues
+profiles:✅ **Backward compatibility** - Shim layer for existing domain configs  
+
+  - id: "smarthome"✅ **Deterministic scoring** - Tags, affinity, lexicon signals  
+
+    name: "Smart Home Control"
+
+    prefer_tags: ["smarthome", "home", "cabin"]---
+
+    default_adapter: "oh_home"
+
+    prompt_fragments:## Problem Statement
+
+      - "prompts/profiles/smarthome.md"
+
+    fallback_profile: "global"### Current Architecture Issues
+
+```
 
 **1. Domain rigidity**
-- Domains are tightly coupled to specific instances
-- Hard to share capabilities across domains
-- No fallback mechanism (e.g., notes should be available everywhere)
 
-**2. Routing complexity**
+**Výhody:**- Domains are tightly coupled to specific instances
+
+- ✅ Jemná granularita (capability = lights.set, climate.get, ...)- Hard to share capabilities across domains
+
+- ✅ RBAC (kid nemôže wifi.*, ale môže lights.get)- No fallback mechanism (e.g., notes should be available everywhere)
+
+- ✅ Inteligentná disambiguácia (scoring + thresholds)
+
+- ✅ Profile stack ([primary, global] pre fallback)**2. Routing complexity**
+
 - Two-stage routing (domain → instance) is complex
-- Semantic similarity scoring is opaque
+
+## Štruktúra Profile- Semantic similarity scoring is opaque
+
 - No clear capability model
 
-**3. Limited flexibility**
-- Cannot easily add new capabilities
-- Adapters can't declare what they provide
-- No user-specific preferences
+### Minimálny profil
 
-**4. ACL coupling**
-- ACL is domain-based, not capability-based
+```yaml**3. Limited flexibility**
+
+profiles:- Cannot easily add new capabilities
+
+  - id: "global"- Adapters can't declare what they provide
+
+    name: "Global Services"- No user-specific preferences
+
+    prompt_fragments:
+
+      - "prompts/profiles/global.md"**4. ACL coupling**
+
+```- ACL is domain-based, not capability-based
+
 - Cannot fine-tune permissions per capability
 
-### Proposed Solution
+**Povinné polia:**
 
-**Single-stage capability routing:**
-```
-User Input → Planner → Capability Match → Adapter Selection → Execution
-              ↓
-         Profile Stack (primary + global)
-              ↓
-         ACL Filter (capability-based)
-              ↓
-         Scoring (tags, affinity, signals)
+- `id` - unikátny identifikátor profilu (lowercase, bez medzier)### Proposed Solution
+
+- `name` - ľudsky čitateľný názov
+
+- `prompt_fragments` - pole ciest k markdown súborom s inštrukciami**Single-stage capability routing:**
+
 ```
 
----
+### Kompletný profilUser Input → Planner → Capability Match → Adapter Selection → Execution
 
-## Core Concepts
+```yaml              ↓
 
-### 1. **Plugin vs Adapter** (Unchanged)
+profiles:         Profile Stack (primary + global)
 
-**Plugin** = Technology driver (openhab, openwrt, notes)  
-**Adapter** = Configured instance of a plugin (oh_home, kidsweb, global_notes)
+  - id: "smarthome"              ↓
 
-```javascript
-// Example adapter
-{
-  id: "oh_home",           // Adapter ID
-  type: "openhab",         // Plugin type
-  tags: ["home", "main"],  // NEW: Adapter tags
-  capabilities: {          // NEW: Capabilities
-    provides: [
-      { id: "lights.get", examples: ["svetlo", "light"] },
-      { id: "climate.get", examples: ["teplota", "temperature"] }
+    name: "Smart Home Control"         ACL Filter (capability-based)
+
+                  ↓
+
+    # Preferované tagy adaptérov (scoring boost)         Scoring (tags, affinity, signals)
+
+    prefer_tags: ["smarthome", "home", "cabin"]```
+
+    
+
+    # Default adaptér ak scoring je nerozhodný---
+
+    default_adapter: "oh_home"
+
+    ## Core Concepts
+
+    # Prompt fragments (LLM inštrukcie)
+
+    prompt_fragments:### 1. **Plugin vs Adapter** (Unchanged)
+
+      - "prompts/profiles/smarthome.md"
+
+      - "prompts/shared/safety.md"          # Môže byť viacero**Plugin** = Technology driver (openhab, openwrt, notes)  
+
+    **Adapter** = Configured instance of a plugin (oh_home, kidsweb, global_notes)
+
+    # ACL hints (voliteľné, pre dokumentáciu)
+
+    acl_hints:```javascript
+
+      required_capabilities:// Example adapter
+
+        - "lights.*"{
+
+        - "scenes.*"  id: "oh_home",           // Adapter ID
+
+        - "climate.*"  type: "openhab",         // Plugin type
+
+        - "blinds.*"  tags: ["home", "main"],  // NEW: Adapter tags
+
+      capabilities: {          // NEW: Capabilities
+
+    # Fallback profil (ak capability neexistuje)    provides: [
+
+    fallback_profile: "global"      { id: "lights.get", examples: ["svetlo", "light"] },
+
+```      { id: "climate.get", examples: ["teplota", "temperature"] }
+
     ],
-    disables: []           // Can disable base plugin capabilities
-  }
-}
-```
+
+**Voliteľné polia:**    disables: []           // Can disable base plugin capabilities
+
+- `prefer_tags` - tagy adaptérov, ktoré dostanú scoring boost  }
+
+- `default_adapter` - predvolený adaptér (ak delta < threshold)}
+
+- `acl_hints` - dokumentačné pole pre capabilities```
+
+- `fallback_profile` - záložný profil (default: `global`)
 
 ### 2. **Capability**
 
+## Prompt Fragments
+
 A capability represents a **discrete action** an adapter can perform.
 
-```typescript
-interface Capability {
-  id: string;              // "lights.get", "wifi.set"
-  description: string;     // Human-readable
-  examples: string[];      // Example phrases for matching
-  params?: {               // Parameter schema (optional)
-    required: string[];
-    optional: string[];
-  };
-  tags?: string[];         // For grouping/filtering
-}
-```
+### Umiestnenie
 
-**Example:**
-```javascript
-{
-  id: "lights.set",
-  description: "Turn lights on/off or adjust brightness",
-  examples: [
-    "zapni svetlo",
-    "vypni svetlo v obývačke",
-    "stlm svetlo na 50%",
-    "turn on lights",
-    "dim bedroom lights"
-  ],
-  params: {
-    required: ["item"],
-    optional: ["brightness", "color"]
-  },
-  tags: ["smart-home", "lighting"]
+``````typescript
+
+prompts/interface Capability {
+
+  profiles/  id: string;              // "lights.get", "wifi.set"
+
+    smarthome.md        # Profil-specific inštrukcie  description: string;     // Human-readable
+
+    intranet.md  examples: string[];      // Example phrases for matching
+
+    global.md  params?: {               // Parameter schema (optional)
+
+  shared/               # Zdieľané fragments (voliteľné)    required: string[];
+
+    safety.md    optional: string[];
+
+    slovak.md  };
+
+```  tags?: string[];         // For grouping/filtering
+
 }
+
+### Formát (Markdown)```
+
+```markdown
+
+# Smart Home Assistant**Example:**
+
+```javascript
+
+You are a smart home assistant helping users control their devices.{
+
+  id: "lights.set",
+
+## Context  description: "Turn lights on/off or adjust brightness",
+
+- User is in smarthome profile  examples: [
+
+- Available adapters: oh_home (main house), oh_cabin (vacation cabin)    "zapni svetlo",
+
+- Capabilities: lights, blinds, scenes, climate, presence, switches, cameras    "vypni svetlo v obývačke",
+
+    "stlm svetlo na 50%",
+
+## Instructions    "turn on lights",
+
+1. Detect which location user wants (home vs cabin)    "dim bedroom lights"
+
+2. Use lexicon to match rooms and devices  ],
+
+3. Prefer oh_home if location not specified  params: {
+
+4. For temperature queries, ask which location if ambiguous    required: ["item"],
+
+    optional: ["brightness", "color"]
+
+## Examples  },
+
+- "zapni svetlo v obývačke" → oh_home (default location)  tags: ["smart-home", "lighting"]
+
+- "aká je teplota na chate" → oh_cabin (keyword: chata)}
+
+- "aktivuj scénu dobrú noc" → oh_home (default)```
+
 ```
 
 ### 3. **Profile**
 
-A profile is a **lightweight context** that defines:
-- Preferred adapter tags
-- Default adapter
+### Viacero fragments
+
+Ak máte `prompt_fragments: [A.md, B.md, C.md]`, budú spojené v poradí:A profile is a **lightweight context** that defines:
+
+```- Preferred adapter tags
+
+[Obsah A.md]- Default adapter
+
 - Prompt fragments to include
-- ACL hints (optional)
 
-```typescript
+---- ACL hints (optional)
+
+
+
+[Obsah B.md]```typescript
+
 interface Profile {
-  id: string;                    // "smarthome", "intranet", "global"
+
+---  id: string;                    // "smarthome", "intranet", "global"
+
   name: string;                  // Display name
-  prefer_tags?: string[];        // Preferred adapter tags
-  default_adapter?: string;      // Default adapter ID
+
+[Obsah C.md]  prefer_tags?: string[];        // Preferred adapter tags
+
+```  default_adapter?: string;      // Default adapter ID
+
   prompt_fragments: string[];    // Paths to prompt files
-  acl_hints?: {                  // Optional ACL hints
+
+## Profile Stack  acl_hints?: {                  // Optional ACL hints
+
     required_capabilities?: string[];
-    required_role?: string;
+
+Profile fungujú v **stacku** s fallbackom:    required_role?: string;
+
   };
-  fallback_profile?: string;     // Default: "global"
-}
-```
 
-**Example:**
-```yaml
-# Profile: smarthome
-id: smarthome
+```  fallback_profile?: string;     // Default: "global"
+
+Profile Stack = [primary, global]}
+
+``````
+
+
+
+### Primary profile**Example:**
+
+- Vybraný na základe **keyword matching** z user inputu```yaml
+
+- Alebo **last_profile** (uložený z predošlej konverzácie)# Profile: smarthome
+
+- Alebo **default** (ak žiadny match)id: smarthome
+
 name: "Smart Home Control"
-prefer_tags: [home, cabin]
-default_adapter: oh_home
-prompt_fragments:
-  - prompts/profiles/smarthome.md
+
+### Global profileprefer_tags: [home, cabin]
+
+- Vždy prítomný ako **fallback**default_adapter: oh_home
+
+- Obsahuje systémové capabilities (notes, config, ...)prompt_fragments:
+
+- Ak primary profile nemá capability, skúsi global  - prompts/profiles/smarthome.md
+
 acl_hints:
-  required_capabilities: [lights.*, climate.*]
+
+### Príklad resolúcie  required_capabilities: [lights.*, climate.*]
+
 fallback_profile: global
-```
 
-### 4. **Profile Stack**
+**User input:** `"zapni svetlo v obývačke"````
 
-A user's active context consists of:
-1. **Primary profile** - Current active profile (e.g., "smarthome")
-2. **Global profile** - Always available fallback
 
-```javascript
-{
+
+1. **Keyword matching** → "svetlo" → smarthome profile### 4. **Profile Stack**
+
+2. **Stack** → `[smarthome, global]`
+
+3. **Prompt building:**A user's active context consists of:
+
+   ```1. **Primary profile** - Current active profile (e.g., "smarthome")
+
+   [prompts/profiles/smarthome.md]2. **Global profile** - Always available fallback
+
+   ---
+
+   [prompts/profiles/global.md]```javascript
+
+   ```{
+
   primary: profileSmarthome,   // Preferred profile
-  global: profileGlobal        // Fallback for notes, general tasks
-}
-```
 
-**Resolution order:**
-1. Try primary profile adapters (filtered by prefer_tags, ACL)
-2. If no match, try global profile adapters
-3. If still no match → "no capability available"
+**User input:** `"pridaj poznámku o Davidovi"`  global: profileGlobal        // Fallback for notes, general tasks
+
+}
+
+1. **Keyword matching** → "poznámku" → global profile (alebo fallback)```
+
+2. **Stack** → `[global, global]` (ak je global primary, stack je len `[global]`)
+
+3. **Capability** → `note.set` existuje len v global_notes adaptéri**Resolution order:**
+
+4. **Prompt building:**1. Try primary profile adapters (filtered by prefer_tags, ACL)
+
+   ```2. If no match, try global profile adapters
+
+   [prompts/profiles/global.md]3. If still no match → "no capability available"
+
+   ```
 
 ---
+
+## Migrácia z Domén
 
 ## Profile Model
 
+### Krok 1: Definuj profiles
+
 ### Profile Configuration
 
-Profiles are defined in `config.yaml`:
+**Staré domény:**
 
-```yaml
-profiles:
-  - id: smarthome
-    name: "Smart Home"
-    prefer_tags: [home, cabin]
+```yamlProfiles are defined in `config.yaml`:
+
+domains:
+
+  - name: "my-smarthome"```yaml
+
+    plugins: ["oh_home", "oh_cabin"]profiles:
+
+  - name: "my-intranet"  - id: smarthome
+
+    plugins: ["kidsweb", "standardweb"]    name: "Smart Home"
+
+```    prefer_tags: [home, cabin]
+
     default_adapter: oh_home
-    prompt_fragments:
-      - prompts/profiles/smarthome.md
-    acl_hints:
-      required_capabilities: [lights.*, scenes.*, climate.*]
-    fallback_profile: global
 
-  - id: intranet
-    name: "Network Management"
-    prefer_tags: [router, main-network]
-    default_adapter: kidsweb
-    prompt_fragments:
-      - prompts/profiles/intranet.md
-    acl_hints:
-      required_capabilities: [wifi.*, dhcp.*, firewall.*]
-    fallback_profile: global
+**Nové profiles:**    prompt_fragments:
 
-  - id: global
-    name: "Global Services"
-    prefer_tags: [global]
+```yaml      - prompts/profiles/smarthome.md
+
+profiles:    acl_hints:
+
+  - id: "smarthome"      required_capabilities: [lights.*, scenes.*, climate.*]
+
+    name: "Smart Home Control"    fallback_profile: global
+
+    prefer_tags: ["smarthome", "home", "cabin"]
+
+    default_adapter: "oh_home"  - id: intranet
+
+    prompt_fragments:    name: "Network Management"
+
+      - "prompts/profiles/smarthome.md"    prefer_tags: [router, main-network]
+
+    fallback_profile: "global"    default_adapter: kidsweb
+
+      prompt_fragments:
+
+  - id: "intranet"      - prompts/profiles/intranet.md
+
+    name: "Network & Firewall Management"    acl_hints:
+
+    prefer_tags: ["intranet", "router", "network"]      required_capabilities: [wifi.*, dhcp.*, firewall.*]
+
+    default_adapter: "kidsweb"    fallback_profile: global
+
     prompt_fragments:
-      - prompts/profiles/global.md
-    # No fallback - global is the root
+
+      - "prompts/profiles/intranet.md"  - id: global
+
+    fallback_profile: "global"    name: "Global Services"
+
+      prefer_tags: [global]
+
+  - id: "global"    prompt_fragments:
+
+    name: "Global Services"      - prompts/profiles/global.md
+
+    prefer_tags: ["notes", "global", "memory"]    # No fallback - global is the root
+
+    prompt_fragments:```
+
+      - "prompts/profiles/global.md"
+
+```### Profile Resolution
+
+
+
+### Krok 2: Pridaj _legacy mappings**Active profile** is resolved from:
+
+
+
+Pre backward compatibility:1. **Explicit user selection** (stored in notes)
+
+```yaml   ```javascript
+
+_legacy:   await notes.note_get({ key: `profile.${actor}.active_profile` })
+
+  domains_to_profiles:   // → "smarthome"
+
+    my-smarthome: smarthome   ```
+
+    my-intranet: intranet
+
+    general: global2. **Intent detection** (keyword/semantic matching)
+
+  profiles_to_domains:   ```javascript
+
+    smarthome: my-smarthome   // User: "zapni svetlo"
+
+    intranet: my-intranet   // → Keywords match "smarthome" profile
+
+    global: general   ```
+
 ```
 
-### Profile Resolution
-
-**Active profile** is resolved from:
-
-1. **Explicit user selection** (stored in notes)
-   ```javascript
-   await notes.note_get({ key: `profile.${actor}.active_profile` })
-   // → "smarthome"
-   ```
-
-2. **Intent detection** (keyword/semantic matching)
-   ```javascript
-   // User: "zapni svetlo"
-   // → Keywords match "smarthome" profile
-   ```
-
 3. **Last used profile** (cached in notes)
-   ```javascript
+
+### Krok 3: Migruj prompts   ```javascript
+
    await notes.note_get({ key: `profile.${actor}.last_profile` })
-   ```
 
-4. **Default fallback** → `global`
+```bash   ```
 
-### Profile Prompt Fragments
+# Staré domény
 
-Each profile can include multiple prompt fragments:
+prompts/domains/my-smarthome.md4. **Default fallback** → `global`
 
-```markdown
-<!-- prompts/profiles/smarthome.md -->
-# Smart Home Profile
+prompts/domains/my-intranet.md
 
-You control smart home devices in two locations:
-- **Home** (oh_home adapter): Living room, bedroom, kitchen
-- **Cabin** (oh_cabin adapter): Main room, sauna
+prompts/domains/general.md### Profile Prompt Fragments
+
+
+
+# Nové profiles (kópia + úprava)Each profile can include multiple prompt fragments:
+
+prompts/profiles/smarthome.md
+
+prompts/profiles/intranet.md```markdown
+
+prompts/profiles/global.md<!-- prompts/profiles/smarthome.md -->
+
+```# Smart Home Profile
+
+
+
+**Úpravy v promptoch:**You control smart home devices in two locations:
+
+- Zmeň "doména" → "profil"- **Home** (oh_home adapter): Living room, bedroom, kitchen
+
+- Pridaj **capability-based** jazyk (namiesto "can do X" → "has capability X.Y")- **Cabin** (oh_cabin adapter): Main room, sauna
+
+- Odstráň zmienky o "inštanciách", používaj "adaptery"
 
 ## Available Capabilities
 
+### Krok 4: Aktualizuj adaptery
+
 ### Lights Control
-- Get light status: `call_tool(plugin="openhab", instance="oh_home", op="hab_get_item", args={"item": "Light_LivingRoom"})`
-- Set light: `call_tool(plugin="openhab", instance="oh_home", op="hab_send_command", args={"item": "Light_LivingRoom", "command": "ON"})`
 
-### Climate Control
-- Get temperature: `call_tool(plugin="openhab", instance="oh_home", op="hab_get_item", args={"item": "Temperature_LivingRoom"})`
+Pridaj **tags** a **capabilities**:- Get light status: `call_tool(plugin="openhab", instance="oh_home", op="hab_get_item", args={"item": "Light_LivingRoom"})`
 
-## Examples
-- "Aká je teplota v obývačke?" → oh_home, hab_get_item
-- "Zapni svetlo na chate" → oh_cabin, hab_send_command
-```
+```yaml- Set light: `call_tool(plugin="openhab", instance="oh_home", op="hab_send_command", args={"item": "Light_LivingRoom", "command": "ON"})`
 
----
+adapters:
 
-## Capability Model
+  - id: "oh_home"### Climate Control
 
-### Base Capabilities by Plugin
+    type: "openhab"- Get temperature: `call_tool(plugin="openhab", instance="oh_home", op="hab_get_item", args={"item": "Temperature_LivingRoom"})`
+
+    path: "./instances/openhab/oh_home"
+
+    tags: ["smarthome", "home", "main"]    # NOVÉ## Examples
+
+    capabilities:                          # NOVÉ- "Aká je teplota v obývačke?" → oh_home, hab_get_item
+
+      inherit: true- "Zapni svetlo na chate" → oh_cabin, hab_send_command
+
+``````
+
+
+
+## Scoring a Tags---
+
+
+
+### Ako funguje `prefer_tags`## Capability Model
+
+
+
+Profile má `prefer_tags: ["smarthome", "home"]`  ### Base Capabilities by Plugin
+
+Adapter má `tags: ["smarthome", "home", "main"]`
 
 Each plugin defines **base capabilities** it can provide:
 
-#### OpenHAB Plugin
-```javascript
-export const BASE_CAPABILITIES = [
-  {
+**Scoring boost:**
+
+```javascript#### OpenHAB Plugin
+
+tagsScore = (matchedTags / profileTags.length)```javascript
+
+// 2 matched tags / 2 profile tags = 1.0 (100%)export const BASE_CAPABILITIES = [
+
+```  {
+
     id: "lights.get",
-    description: "Get light status",
-    examples: ["svetlo", "žiarovka", "light", "lamp"],
-    operation: "hab_get_item",
-    params: { required: ["item"] }
+
+**Celkové skóre:**    description: "Get light status",
+
+```    examples: ["svetlo", "žiarovka", "light", "lamp"],
+
+score = semantic * 0.50 + keyword * 0.20 + tags * 0.15 + lexicon * 0.15    operation: "hab_get_item",
+
+```    params: { required: ["item"] }
+
   },
-  {
+
+### Príklad  {
+
     id: "lights.set",
-    description: "Control lights (on/off/dim)",
-    examples: ["zapni", "vypni", "stlm", "turn on", "turn off"],
+
+**User:** `"zapni svetlo"`      description: "Control lights (on/off/dim)",
+
+**Profile:** `smarthome` (prefer_tags: ["smarthome", "home"])    examples: ["zapni", "vypni", "stlm", "turn on", "turn off"],
+
     operation: "hab_send_command",
-    params: { required: ["item", "command"] }
-  },
-  {
-    id: "scenes.get",
+
+**Adapters:**    params: { required: ["item", "command"] }
+
+- oh_home: tags=["smarthome", "home", "main"] → tags_score=1.0  },
+
+- oh_cabin: tags=["smarthome", "cabin"] → tags_score=0.5  {
+
+- kidsweb: tags=["intranet", "router"] → tags_score=0.0    id: "scenes.get",
+
     description: "Get scene status",
-    examples: ["scéna", "scene"],
-    operation: "hab_get_item"
-  },
+
+**Final scores:**    examples: ["scéna", "scene"],
+
+- oh_home: 0.86 (high semantic + keyword + tags + lexicon)    operation: "hab_get_item"
+
+- oh_cabin: 0.71 (lower tags score, no lexicon boost)  },
+
   {
-    id: "scenes.set",
+
+**Selection:** oh_home (delta=0.15 > 0.10 → auto-execute)    id: "scenes.set",
+
     description: "Activate scene",
-    examples: ["aktivuj scénu", "activate scene"],
+
+## Default Adapter    examples: ["aktivuj scénu", "activate scene"],
+
     operation: "hab_send_command"
-  },
+
+Ak **delta < threshold** (napr. oh_home=0.75, oh_cabin=0.72, delta=0.03 < 0.10):  },
+
   {
-    id: "climate.get",
-    description: "Get temperature/climate",
+
+1. Planner vráti `action='disambiguate'` → pýta sa užívateľa    id: "climate.get",
+
+2. **ALEBO**: Ak profile má `default_adapter: "oh_home"` → použije default    description: "Get temperature/climate",
+
     examples: ["teplota", "temperature", "termostat"],
-    operation: "hab_get_item"
-  },
-  {
-    id: "climate.set",
-    description: "Set temperature/climate",
-    examples: ["nastav teplotu", "set temperature"],
+
+**Konfigurácia:**    operation: "hab_get_item"
+
+```yaml  },
+
+profiles:  {
+
+  - id: "smarthome"    id: "climate.set",
+
+    default_adapter: "oh_home"      # Preferuj oh_home pri ambiguous queries    description: "Set temperature/climate",
+
+```    examples: ["nastav teplotu", "set temperature"],
+
     operation: "hab_send_command"
-  },
+
+## Fallback Profile  },
+
   {
-    id: "blinds.get",
+
+Ak **capability neexistuje** v primary profile:    id: "blinds.get",
+
     description: "Get blinds/shutters position",
-    examples: ["roleta", "žalúzia", "blinds", "shutters"],
-    operation: "hab_get_item"
-  },
-  {
-    id: "blinds.set",
-    description: "Control blinds (up/down)",
-    examples: ["zdvihni", "spusť", "open", "close"],
-    operation: "hab_send_command"
-  }
-];
-```
 
-#### OpenWrt Plugin
-```javascript
-export const BASE_CAPABILITIES = [
+**User:** `"pridaj poznámku"` (v smarthome profile)      examples: ["roleta", "žalúzia", "blinds", "shutters"],
+
+**Capability:** `note.set`      operation: "hab_get_item"
+
+**Adapters v smarthome:** oh_home, oh_cabin (žiadny nemá `note.set`)  },
+
   {
+
+**Riešenie:**    id: "blinds.set",
+
+1. Profile smarthome má `fallback_profile: "global"`    description: "Control blinds (up/down)",
+
+2. Planner skúsi global profile    examples: ["zdvihni", "spusť", "open", "close"],
+
+3. global_notes (v global profile) má `note.set`    operation: "hab_send_command"
+
+4. **Success:** vykoná sa na global_notes adaptéri  }
+
+];
+
+**Bez fallback:**```
+
+```yaml
+
+profiles:#### OpenWrt Plugin
+
+  - id: "smarthome"```javascript
+
+    # No fallback_profile → error "no_capability"export const BASE_CAPABILITIES = [
+
+```  {
+
     id: "wifi.get",
-    description: "Get WiFi configuration",
+
+## Best Practices    description: "Get WiFi configuration",
+
     examples: ["wifi", "ssid", "heslo", "password"],
-    operation: "net_get_wifi"
-  },
-  {
-    id: "wifi.set",
-    description: "Configure WiFi",
-    examples: ["zmeň heslo", "change password", "nastav wifi"],
-    operation: "net_set_wifi"
-  },
-  {
+
+### 1. Vždy definuj `global` profil    operation: "net_get_wifi"
+
+```yaml  },
+
+profiles:  {
+
+  - id: "global"    id: "wifi.set",
+
+    name: "Global Services"    description: "Configure WiFi",
+
+    prompt_fragments:    examples: ["zmeň heslo", "change password", "nastav wifi"],
+
+      - "prompts/profiles/global.md"    operation: "net_set_wifi"
+
+    # No fallback - global is root  },
+
+```  {
+
     id: "dhcp.get",
-    description: "Get DHCP configuration",
-    examples: ["dhcp", "ip adresy", "leases"],
-    operation: "net_get_dhcp"
+
+### 2. Ostatné profily majú `fallback_profile: "global"`    description: "Get DHCP configuration",
+
+```yaml    examples: ["dhcp", "ip adresy", "leases"],
+
+profiles:    operation: "net_get_dhcp"
+
+  - id: "smarthome"  },
+
+    fallback_profile: "global"  {
+
+      id: "firewall.get",
+
+  - id: "intranet"    description: "Get firewall rules",
+
+    fallback_profile: "global"    examples: ["firewall", "pravidlá", "rules"],
+
+```    operation: "net_get_firewall"
+
   },
-  {
-    id: "firewall.get",
-    description: "Get firewall rules",
-    examples: ["firewall", "pravidlá", "rules"],
-    operation: "net_get_firewall"
-  },
-  {
-    id: "devices.list",
-    description: "List connected devices",
-    examples: ["zariadenia", "devices", "klienti"],
-    operation: "net_list_devices"
-  },
-  {
+
+### 3. Používaj konzistentné tags  {
+
+```yaml    id: "devices.list",
+
+adapters:    description: "List connected devices",
+
+  - id: "oh_home"    examples: ["zariadenia", "devices", "klienti"],
+
+    tags: ["smarthome", "home", "main"]    operation: "net_list_devices"
+
+  - id: "oh_cabin"  },
+
+    tags: ["smarthome", "cabin"]  {
+
     id: "device.block",
-    description: "Block/unblock device",
-    examples: ["zablokuj", "odblokuj", "block", "unblock"],
-    operation: "net_block_device"
-  },
+
+profiles:    description: "Block/unblock device",
+
+  - id: "smarthome"    examples: ["zablokuj", "odblokuj", "block", "unblock"],
+
+    prefer_tags: ["smarthome"]        # Match both adapters    operation: "net_block_device"
+
+```  },
+
   {
-    id: "quota.get",
-    description: "Get bandwidth quota",
-    examples: ["kvóta", "quota", "spotreba"],
-    operation: "net_get_quota"
-  }
-];
+
+### 4. Default adapter pre hlavnú lokáciu    id: "quota.get",
+
+```yaml    description: "Get bandwidth quota",
+
+profiles:    examples: ["kvóta", "quota", "spotreba"],
+
+  - id: "smarthome"    operation: "net_get_quota"
+
+    default_adapter: "oh_home"        # Domov je default  }
+
+```];
+
 ```
 
-#### Notes Plugin
-```javascript
-export const BASE_CAPABILITIES = [
-  {
+### 5. Prompt fragments - jazykovo neutrálne
+
+```markdown#### Notes Plugin
+
+# ✅ DOBRE```javascript
+
+You are assisting with smart home control.export const BASE_CAPABILITIES = [
+
+Available adapters: oh_home (main house), oh_cabin (vacation cabin).  {
+
     id: "note.get",
-    description: "Get specific note by key",
-    examples: ["poznámka", "note", "načítaj"],
-    operation: "note_get"
-  },
-  {
-    id: "note.set",
-    description: "Save/update note",
-    examples: ["ulož", "zapamätaj", "save", "remember"],
-    operation: "note_set"
-  },
-  {
-    id: "notes.list",
-    description: "List all notes",
-    examples: ["zoznam", "list", "všetky poznámky"],
-    operation: "notes_list"
-  },
-  {
-    id: "notes.search",
-    description: "Search notes by prefix",
-    examples: ["hľadaj", "search"],
-    operation: "notes_search"
-  },
-  {
-    id: "notes.semantic_search",
-    description: "Semantic search in notes",
-    examples: ["nájdi poznámky o", "find notes about"],
-    operation: "notes_semantic_search"
-  },
-  {
-    id: "note.delete",
-    description: "Delete note",
-    examples: ["vymaž", "delete", "odstráň"],
-    operation: "note_delete"
-  }
-];
-```
 
-### Adapter Capability Customization
+# ❌ ZLE (hardcoded lokácia)    description: "Get specific note by key",
+
+You control lights in the main house only.    examples: ["poznámka", "note", "načítaj"],
+
+```    operation: "note_get"
+
+  },
+
+### 6. ACL hints len ako dokumentácia  {
+
+```yaml    id: "note.set",
+
+profiles:    description: "Save/update note",
+
+  - id: "smarthome"    examples: ["ulož", "zapamätaj", "save", "remember"],
+
+    acl_hints:    operation: "note_set"
+
+      required_capabilities: ["lights.*", "scenes.*"]  },
+
+    # Toto je LEN dokumentácia, reálne ACL je v acl.roles  {
+
+```    id: "notes.list",
+
+    description: "List all notes",
+
+## Debugging    examples: ["zoznam", "list", "všetky poznámky"],
+
+    operation: "notes_list"
+
+### Zobraziť profile stack  },
+
+```javascript  {
+
+const { resolveProfileStack } = await import('./src/core/router/profile-resolver.mjs');    id: "notes.search",
+
+    description: "Search notes by prefix",
+
+const stack = await resolveProfileStack({    examples: ["hľadaj", "search"],
+
+  text: "zapni svetlo",    operation: "notes_search"
+
+  user: "lubo",  },
+
+  context: { cfg, role: 'parent' }  {
+
+});    id: "notes.semantic_search",
+
+    description: "Semantic search in notes",
+
+console.log(stack);    examples: ["nájdi poznámky o", "find notes about"],
+
+// { primary: 'smarthome', global: 'global' }    operation: "notes_semantic_search"
+
+```  },
+
+  {
+
+### Testovať profile routing    id: "note.delete",
+
+```bash    description: "Delete note",
+
+# CLI test    examples: ["vymaž", "delete", "odstráň"],
+
+node test/router-cli.mjs --use-planner --msg "zapni svetlo" --role parent --actor lubo    operation: "note_delete"
+
+  }
+
+# Output:];
+
+# Profile stack: [smarthome, global]```
+
+# Selected adapter: oh_home
+
+# Capability: lights.set### Adapter Capability Customization
+
+```
 
 Adapters can **customize** capabilities:
 
-```yaml
-# config/instances/oh_home.yaml
-id: oh_home
-type: openhab
+### Telemetry logs
+
+```bash```yaml
+
+# Planner loguje každé rozhodnutie# config/instances/oh_home.yaml
+
+grep "PLANNER_TELEMETRY" logs/app.log | jq .id: oh_home
+
+```type: openhab
+
 tags: [home, main]
-capabilities:
-  # Inherit all base capabilities from openhab plugin
-  inherit: true
-  
-  # Disable specific capabilities
-  disables:
-    - scenes.set   # No scene control at home
-  
-  # Add extra capabilities (adapter-specific)
-  extras:
-    - id: camera.snapshot
-      description: "Get camera snapshot"
-      examples: ["kamera", "snapshot", "fotka"]
-      operation: "hab_get_snapshot"
 
-# config/instances/kidsweb.yaml
-id: kidsweb
-type: openwrt
+Výstup:capabilities:
+
+```json  # Inherit all base capabilities from openhab plugin
+
+{  inherit: true
+
+  "timestamp": "2025-10-26T10:30:00.123Z",  
+
+  "actor": "lubo",  # Disable specific capabilities
+
+  "role": "parent",  disables:
+
+  "capabilityId": "lights.set",    - scenes.set   # No scene control at home
+
+  "action": "execute",  
+
+  "selectedAdapterId": "oh_home",  # Add extra capabilities (adapter-specific)
+
+  "confidence": 0.856,  extras:
+
+  "candidates": [    - id: camera.snapshot
+
+    {"adapterId": "oh_home", "score": 0.856, "blocked": false},      description: "Get camera snapshot"
+
+    {"adapterId": "oh_cabin", "score": 0.621, "blocked": false}      examples: ["kamera", "snapshot", "fotka"]
+
+  ],      operation: "hab_get_snapshot"
+
+  "profileStack": {"primary": "smarthome", "global": "global"},
+
+  "duration_ms": 42# config/instances/kidsweb.yaml
+
+}id: kidsweb
+
+```type: openwrt
+
 tags: [router, kids, main-network]
-capabilities:
+
+## Príkladycapabilities:
+
   inherit: true
-  # All base openwrt capabilities enabled
-```
 
-### Capability Registry
+### Profile pre DevOps context  # All base openwrt capabilities enabled
 
-At startup, the system builds a **capability registry**:
+```yaml```
 
-```javascript
-{
-  "oh_home": {
-    adapterId: "oh_home",
-    pluginType: "openhab",
-    tags: ["home", "main"],
-    capabilities: [
-      { id: "lights.get", operation: "hab_get_item", examples: [...] },
-      { id: "lights.set", operation: "hab_send_command", examples: [...] },
+profiles:
+
+  - id: "devops"### Capability Registry
+
+    name: "DevOps Assistant"
+
+    prefer_tags: ["docker", "kubernetes", "ci-cd"]At startup, the system builds a **capability registry**:
+
+    default_adapter: "local_docker"
+
+    prompt_fragments:```javascript
+
+      - "prompts/profiles/devops.md"{
+
+    acl_hints:  "oh_home": {
+
+      required_capabilities:    adapterId: "oh_home",
+
+        - "container.*"    pluginType: "openhab",
+
+        - "deployment.*"    tags: ["home", "main"],
+
+        - "logs.query"    capabilities: [
+
+    fallback_profile: "global"      { id: "lights.get", operation: "hab_get_item", examples: [...] },
+
+```      { id: "lights.set", operation: "hab_send_command", examples: [...] },
+
       { id: "climate.get", operation: "hab_get_item", examples: [...] },
-      // ... (scenes.set disabled)
-    ]
-  },
-  "oh_cabin": {
-    adapterId: "oh_cabin",
-    pluginType: "openhab",
-    tags: ["cabin"],
-    capabilities: [...]
-  },
-  "kidsweb": {
-    adapterId: "kidsweb",
-    pluginType: "openwrt",
-    tags: ["router", "kids", "main-network"],
-    capabilities: [
-      { id: "wifi.get", operation: "net_get_wifi", examples: [...] },
-      { id: "device.block", operation: "net_block_device", examples: [...] },
-      // ...
-    ]
-  },
+
+### Profile pre Multi-tenant      // ... (scenes.set disabled)
+
+```yaml    ]
+
+profiles:  },
+
+  - id: "tenant_a_smarthome"  "oh_cabin": {
+
+    name: "Tenant A - Smart Home"    adapterId: "oh_cabin",
+
+    prefer_tags: ["tenant-a", "smarthome"]    pluginType: "openhab",
+
+    default_adapter: "tenant_a_oh_home"    tags: ["cabin"],
+
+    prompt_fragments:    capabilities: [...]
+
+      - "prompts/profiles/smarthome.md"  },
+
+      - "prompts/tenants/tenant_a.md"  "kidsweb": {
+
+    fallback_profile: "tenant_a_global"    adapterId: "kidsweb",
+
+      pluginType: "openwrt",
+
+  - id: "tenant_a_global"    tags: ["router", "kids", "main-network"],
+
+    name: "Tenant A - Global"    capabilities: [
+
+    prefer_tags: ["tenant-a", "global"]      { id: "wifi.get", operation: "net_get_wifi", examples: [...] },
+
+    prompt_fragments:      { id: "device.block", operation: "net_block_device", examples: [...] },
+
+      - "prompts/profiles/global.md"      // ...
+
+      - "prompts/tenants/tenant_a.md"    ]
+
+```  },
+
   "global_notes": {
-    adapterId: "global_notes",
+
+## Referencie    adapterId: "global_notes",
+
     pluginType: "notes",
-    tags: ["global"],
-    capabilities: [
-      { id: "note.get", operation: "note_get", examples: [...] },
-      { id: "notes.list", operation: "notes_list", examples: [...] },
-      // ...
+
+- [ARCHITECTURE.md](../ARCHITECTURE.md) - Celková architektúra    tags: ["global"],
+
+- [CONFIG_SCHEMA.md](CONFIG_SCHEMA.md) - JSON schemas a validácia    capabilities: [
+
+- [PROFILES_DESIGN.md](PROFILES_DESIGN.md) - Detailný design document      { id: "note.get", operation: "note_get", examples: [...] },
+
+- [test/test-profile-resolver.mjs](../test/test-profile-resolver.mjs) - Unit testy      { id: "notes.list", operation: "notes_list", examples: [...] },
+
+- [config/schema/profile.schema.json](../config/schema/profile.schema.json) - JSON schema      // ...
+
     ]
   }
 }

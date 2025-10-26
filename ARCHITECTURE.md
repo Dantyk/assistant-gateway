@@ -1,137 +1,418 @@
-# Finálna architektúra - Správne pochopenie
+# Assistant Gateway - Capability-Based Architecture
 
-## Správna definícia pojmov
+## Správna definícia pojmov (NOVÁ ARCHITEKTÚRA)
 
-### Plugin
-**Technológia / komunikačný adaptér**
-- Obsahuje **komunikáciu na interfejsy**
+### Plugin (Technológia)
+**Komunikačný adaptér implementujúci protokol**
+- Obsahuje **komunikáciu na interfejsy** (REST API, SSH, SQL)
+- Definuje **BASE_CAPABILITIES** - čo technológia vie robiť
 - Príklady: `openhab`, `openwrt`, `notes`
 - Nachádza sa v `src/plugins/`
 
-### Inštancia
-**Konkrétna konfigurácia pluginu**
+### Adapter (Inštancia)
+**Konkrétna konfigurácia pluginu s capabilities**
 - Má **priamu konfiguráciu** (tokeny, URL, SSH keys)
-- Pridáva **špecifické veci** pre danú inštanciu:
-  - Zoznam izieb
+- Definuje **capabilities** - čo táto inštancia poskytuje
+- Pridáva **špecifické dáta**:
+  - Zoznam izieb (OpenHAB)
   - Zoznam smart zariadení v izbach
-  - Zoznam blokovaných IP
-  - Zoznam pravidiel
+  - Zoznam blokovaných IP (OpenWrt)
+  - Zoznam firewall pravidiel
+- Pridáva **tags** pre scoring (home, cabin, kids, main-network)
 - Príklady: `oh_home`, `oh_cabin`, `kidsweb`, `standardweb`
-- Nachádza sa v `instances/{plugin_type}/{instance_id}/`
+- Nachádza sa v `instances/{plugin_type}/{adapter_id}/`
+- Konfigurované v `config/assistant.yaml` → `adapters[]`
 
-### Doména
-**Konverzačná téma spájajúca inštancie**
-- Doména je **oblasť spájajúca inštancie do jednej témy**
-- Jedna doména môže kombinovať **viacero inštancií** (aj rôznych pluginov)
+### Capability (Schopnosť)
+**Čo adaptér vie urobiť**
+- Formát: `{domain}.{action}` (napr. `lights.set`, `wifi.password.set`)
+- Používa sa pre:
+  - **Intent detection** - detekcia zámer z user inputu
+  - **ACL** - kto môže použiť ktorú capability
+  - **Routing** - výber správneho adaptéra
 - Príklady:
-  - `my-smarthome` → kombinácia `oh_home` + `oh_cabin` (obe openhab)
-  - `my-intranet` → kombinácia `kidsweb` + `standardweb` (obe openwrt)
+  - OpenHAB: `lights.set`, `blinds.set`, `scenes.activate`, `climate.get`
+  - OpenWrt: `wifi.password.set`, `firewall.port.forward`, `device.block`
+  - Notes: `note.set`, `note.get`, `notes.search`, `notes.semantic_search`
+
+### Profile (Kontext)
+**Užívateľský kontext namiesto domén**
+- Profile určuje **kontext konverzácie** a **dostupné adaptery**
+- Obsahuje:
+  - **Prompt fragments** - inštrukcie pre LLM
+  - **Prefer tags** - preferované tagy adaptérov
+  - **Default adapter** - predvolený adaptér
+  - **Fallback profile** - záložný profil (zvyčajne `global`)
+- Príklady:
+  - `smarthome` → oh_home + oh_cabin (openhab adaptery)
+  - `intranet` → kidsweb + standardweb (openwrt adaptery)
+  - `global` → global_notes (notes adaptér, dostupný vždy)
+- Nachádza sa v `config/assistant.yaml` → `profiles[]`
+- Prompts v `prompts/profiles/{profile_id}.md`
+
+### ACL (Access Control List)
+**Role-based prístup ku capabilities**
+- **Deny-first** logika - deny má prednosť pred allow
+- **Wildcard patterns**:
+  - `*` → všetky capabilities
+  - `wifi.*` → všetky wifi capabilities (prefix)
+  - `*.set` → všetky set capabilities (suffix)
+- **Roles**: `admin`, `parent`, `kid`, `guest`
+- Konfigurované v `config/assistant.yaml` → `acl.roles`
 
 ## Architektúra projektu
 
 ```
-Doména: my-smarthome (téma: chytré domácnosti)
-  ├─ Inštancia: oh_home (plugin: openhab)
-  │    └─ Konfigurácia: domov - zoznam izieb, zariadení, tokeny
-  └─ Inštancia: oh_cabin (plugin: openhab)
-       └─ Konfigurácia: chata - zoznam izieb, zariadení, tokeny
+Profile: smarthome (kontext: chytrá domácnosť)
+  ├─ Adapter: oh_home (plugin: openhab)
+  │    ├─ Capabilities: lights.set, blinds.set, scenes.activate, climate.get, ...
+  │    ├─ Tags: [smarthome, home, main]
+  │    └─ Konfigurácia: domov - tokeny, URL, izby, zariadenia
+  └─ Adapter: oh_cabin (plugin: openhab)
+       ├─ Capabilities: lights.set, blinds.set, scenes.activate, climate.get, ...
+       ├─ Tags: [smarthome, cabin]
+       └─ Konfigurácia: chata - tokeny, URL, izby, zariadenia
 
-Doména: my-intranet (téma: internet/sieť)
-  ├─ Inštancia: kidsweb (plugin: openwrt)
-  │    └─ Konfigurácia: detský router - blokované IP, kvóty, SSH
-  └─ Inštancia: standardweb (plugin: openwrt)
-       └─ Konfigurácia: štandardný router - pravidlá, SSH
+Profile: intranet (kontext: sieť/internet)
+  ├─ Adapter: kidsweb (plugin: openwrt)
+  │    ├─ Capabilities: wifi.password.set, firewall.port.forward, device.block, ...
+  │    ├─ Tags: [intranet, router, kids, main-network]
+  │    └─ Konfigurácia: detský router - SSH, IP, blokované zariadenia, kvóty
+  └─ Adapter: standardweb (plugin: openwrt)
+       ├─ Capabilities: wifi.password.set, firewall.port.forward, device.block, ...
+       ├─ Tags: [intranet, router, standard]
+       └─ Konfigurácia: štandardný router - SSH, IP, pravidlá
 
-Systémové služby:
-  └─ global_notes - dostupný pre všetky domény
+Profile: global (kontext: systémové služby)
+  └─ Adapter: global_notes (plugin: notes)
+       ├─ Capabilities: note.set, note.get, notes.search, notes.semantic_search, ...
+       ├─ Tags: [notes, global, memory]
+       └─ Konfigurácia: SQLite DB, vector search, embeddings
 ```
 
-## Príklad konverzácie
+## Príklad konverzácie (NOVÁ ARCHITEKTÚRA)
 
-**User:** "aká je teplota v obývačke"
-- **Domain Router** → `my-smarthome` (keyword: "teplota", "obývačka")
-- **Instance Router** → `oh_home` (default, lebo nie je špecifikovaná chata)
-- **Dispatcher** → zavolá `hab_get_item` na `oh_home` inštancii
+**User:** "zapni svetlo v obývačke"
+- **Planner.detectCapability()** → `lights.set` (keyword: "zapni", "svetlo")
+- **Planner.findCandidateAdapters()** → oh_home, oh_cabin (oba majú `lights.set`)
+- **RBAC.isCapabilityAllowed()** → user.role='parent', `lights.set` povolené ✅
+- **Planner.scoreCandidates()** → oh_home: 0.85, oh_cabin: 0.62
+- **Planner.selectAdapter()** → oh_home (confidence ≥ 0.72, delta ≥ 0.10)
+- **ProfileResolver.resolveProfileStack()** → primary='smarthome', global='global'
+- **Dispatcher.dispatchViaPlan()** → call `hab_set_item` na `oh_home`
 
-**User:** "svetlo na chate"
-- **Domain Router** → `my-smarthome` (keyword: "svetlo")
-- **Instance Router** → `oh_cabin` (keyword: "chata")
-- **Dispatcher** → zavolá `hab_get_item` na `oh_cabin` inštancii
+**User:** "aká je teplota na chate"
+- **Planner.detectCapability()** → `climate.get` (keyword: "teplota")
+- **Planner.findCandidateAdapters()** → oh_home, oh_cabin
+- **Planner.scoreCandidates()** → oh_cabin: 0.88 (lexicon: "chata"), oh_home: 0.45
+- **Planner.selectAdapter()** → oh_cabin
+- **ProfileResolver** → primary='smarthome', global='global'
+- **Dispatcher** → call `hab_get_item` na `oh_cabin`
 
-**User:** "zablokuj YouTube pre deti"
-- **Domain Router** → `my-intranet` (keyword: "deti", "zablokuj")
-- **Instance Router** → `kidsweb` (keyword: "deti")
-- **Dispatcher** → zavolá `net_block` na `kidsweb` inštancii
+**User (role=kid):** "zmeň heslo na wifi"
+- **Planner.detectCapability()** → `wifi.password.set`
+- **Planner.findCandidateAdapters()** → kidsweb, standardweb
+- **RBAC.isCapabilityAllowed()** → user.role='kid', `wifi.*` je v deny ❌
+- **Planner** → action='forbidden', reason="Nemáte oprávnenie na túto operáciu"
 
-## Výhody tejto architektúry
+**User (role=parent):** "pridaj poznámku o Davidovom mobile"
+- **Planner.detectCapability()** → `note.set` (keyword: "pridaj", "poznámku")
+- **Planner.findCandidateAdapters()** → global_notes
+- **RBAC.isCapabilityAllowed()** → user.role='parent', `note.set` povolené ✅
+- **Planner.selectAdapter()** → global_notes
+- **ProfileResolver** → primary='global' (fallback z last_profile alebo keyword)
+- **Dispatcher** → call `notes_set` na `global_notes`
 
-1. **Logické zoskupenie** - jedna konverzačná téma môže pokrývať viacero lokácií/kontextov
-2. **Flexibilita** - ľahko pridať novú inštanciu do existujúcej domény
-3. **Čistá separácia**:
-   - Plugin = JAK (technológia)
-   - Inštancia = ČO (konkrétne zariadenia, miesta)
-   - Doména = O ČOM (téma konverzácie)
-4. **Škálovateľnosť** - jedna doména môže mať neobmedzený počet inštancií
+## Výhody capability-based architektúry
+
+1. **Jemnejšia granularita** - capabilities namiesto širokých domén
+2. **RBAC** - role-based prístup s wildcards (admin/parent/kid/guest)
+3. **Flexibilita** - jednoduchšie pridávanie capabilities do adaptérov
+4. **Disambiguácia** - inteligentné rozlišovanie podobných adaptérov
+5. **Learning** - saveLastProfile() pre zlepšovanie rozhodovaní
+6. **Profiles** - kontextové inštrukcie nezávislé na technológii
+7. **Čistá separácia**:
+   - Plugin = **JAK** (technológia, komunikačný protokol)
+   - Adapter = **ČO** (konkrétne zariadenia, capability set)
+   - Capability = **AKÚ AKCIU** (lights.set, wifi.password.set)
+   - Profile = **V AKOM KONTEXTE** (smarthome, intranet, global)
+   - ACL = **KTO** (admin, parent, kid, guest)
+8. **Škálovateľnosť** - ľahko pridať nové adaptery, capabilities, profiles
 
 ## Súborová štruktúra
 
 ```
-prompts/domains/
-  my-smarthome.md       # Inštrukcie pre smart home doménu
-  my-intranet.md        # Inštrukcie pre intranet doménu
+prompts/
+  profiles/                  # NOVÉ: Profile-based prompts
+    smarthome.md            # Inštrukcie pre smarthome profil
+    intranet.md             # Inštrukcie pre intranet profil
+    global.md               # Inštrukcie pre global profil (poznámky, systém)
+  domains/                   # DEPRECATED: Legacy domain prompts
+    my-smarthome.md         # Starý formát (backward compat)
+    my-intranet.md
+    general.md
 
 instances/
   openhab/
-    oh_home/            # Domov: config.yaml, lexicon.yaml, instructions.md
-    oh_cabin/           # Chata: config.yaml, lexicon.yaml, instructions.md
+    oh_home/                # Domov adapter
+      config.yaml           # URL, token, SSH keys
+      lexicon.yaml          # Miestnosti, zariadenia
+      instructions.md       # Adapter-specific inštrukcie
+    oh_cabin/               # Chata adapter
+      config.yaml
+      lexicon.yaml
+      instructions.md
   openwrt/
-    kidsweb/            # Detský router: config.yaml, ssh.mjs
-    standardweb/        # Štandardný router: config.yaml, ssh.mjs
+    kidsweb/                # Detský router adapter
+      config.yaml           # SSH, IP, hostname
+      ssh.mjs               # SSH helper (voliteľné)
+    standardweb/            # Štandardný router adapter
+      config.yaml
+      ssh.mjs
   notes/
-    global_notes/       # Globálne poznámky: notes.db
+    global_notes/           # Globálne poznámky adapter
+      config.yaml           # SQLite path, vector search config
+      notes.db              # SQLite databáza (runtime)
 
-src/plugins/
-  openhab-adapter.mjs   # OpenHAB REST API komunikácia
-  openwrt-adapter.mjs   # OpenWrt SSH/API komunikácia
-  notes-adapter.mjs     # SQLite notes databáza
+src/
+  plugins/                  # Plugin implementations (technológie)
+    openhab/
+      openhab-adapter.mjs   # OpenHAB REST API komunikácia
+      openhab-adapter.md    # Plugin dokumentácia
+    openwrt/
+      openwrt-adapter.mjs   # OpenWrt SSH/HTTP komunikácia
+      openwrt-adapter.md
+    notes/
+      notes-adapter.mjs     # SQLite notes + vector search
+      notes-adapter.md
+  core/
+    router/
+      planner.mjs           # NOVÝ: Capability-based routing engine
+      profile-resolver.mjs  # NOVÝ: Profile stack resolution
+      domain-router.mjs     # DEPRECATED: Legacy shim
+    exec/
+      dispatcher.mjs        # Tool call execution
+    prompt/
+      prompt-builder.mjs    # Profile-based prompt assembly
+    vector/
+      vector-store.mjs      # Vector embeddings storage
+    embedding/
+      embedding-service.mjs # OpenAI/local embeddings
+  router/
+    rbac.mjs                # NOVÝ: Capability-based ACL
+    route.mjs               # DEPRECATED: Legacy routing
+
+config/
+  assistant.yaml            # Hlavná konfigurácia (adapters, profiles, ACL, planner)
+  schema/                   # NOVÉ: JSON validation schemas
+    adapter.schema.json     # Adapter konfigurácia schema
+    profile.schema.json     # Profile konfigurácia schema
+    capability.schema.json  # Capability definition schema
+    assistant.schema.json   # Hlavný config schema
+  instances/                # Per-adapter config overrides
+    kidsweb.yaml
+    oh_home.yaml
+    global_notes.yaml
+
+data/
+  vectors.db                # Vector embeddings (runtime)
+  routing_feedback.jsonl    # Learning feedback (optional)
 ```
 
-## Konfigurácia
+## Konfigurácia (NOVÁ ARCHITEKTÚRA)
 
 ```yaml
-domains:
-  - name: "my-smarthome"
-    plugins: ["oh_home", "oh_cabin"]    # 2 inštancie openhab pluginu
+# config/assistant.yaml
 
-  - name: "my-intranet"
-    plugins: ["kidsweb", "standardweb"] # 2 inštancie openwrt pluginu
+# ============================================================================
+# Backward compatibility: map old domain names to new profiles
+# ============================================================================
+_legacy:
+  domains_to_profiles:
+    my-smarthome: smarthome
+    my-intranet: intranet
+    general: global
+  profiles_to_domains:
+    smarthome: my-smarthome
+    intranet: my-intranet
+    global: general
 
-plugins:
+# ============================================================================
+# Adapters (replaces instances in new architecture)
+# Each adapter provides specific capabilities
+# ============================================================================
+adapters:
   - id: "oh_home"
     type: "openhab"                     # Plugin typ
     path: "./instances/openhab/oh_home"
-
+    tags: ["smarthome", "home", "main"]
+    capabilities:
+      inherit: true                     # Inherit all BASE_CAPABILITIES from plugin
+      disables: []                      # Can disable specific capabilities
+      extras: []                        # Can add adapter-specific capabilities
+  
   - id: "oh_cabin"
-    type: "openhab"                     # Ten istý plugin, iná inštancia
+    type: "openhab"
     path: "./instances/openhab/oh_cabin"
-
+    tags: ["smarthome", "cabin"]
+    capabilities:
+      inherit: true
+  
   - id: "kidsweb"
-    type: "openwrt"                     # Plugin typ
+    type: "openwrt"
     path: "./instances/openwrt/kidsweb"
-
+    tags: ["intranet", "router", "kids", "main-network"]
+    capabilities:
+      inherit: true
+  
   - id: "standardweb"
-    type: "openwrt"                     # Ten istý plugin, iná inštancia
+    type: "openwrt"
     path: "./instances/openwrt/standardweb"
+    tags: ["intranet", "router", "standard"]
+    capabilities:
+      inherit: true
+  
+  - id: "global_notes"
+    type: "notes"
+    path: "./instances/notes/global_notes"
+    tags: ["notes", "global", "memory"]
+    capabilities:
+      inherit: true
+
+# ============================================================================
+# Profiles: user/context preferences (replaces domains)
+# ============================================================================
+profiles:
+  - id: "smarthome"
+    name: "Smart Home Control"
+    prefer_tags: ["smarthome", "home", "cabin"]
+    default_adapter: "oh_home"
+    prompt_fragments:
+      - "prompts/profiles/smarthome.md"
+    acl_hints:
+      required_capabilities: ["lights.*", "scenes.*", "climate.*", "blinds.*"]
+    fallback_profile: "global"
+  
+  - id: "intranet"
+    name: "Network & Firewall Management"
+    prefer_tags: ["intranet", "router", "network"]
+    default_adapter: "kidsweb"
+    prompt_fragments:
+      - "prompts/profiles/intranet.md"
+    acl_hints:
+      required_capabilities: ["wifi.*", "dhcp.*", "firewall.*", "device.block", "quota.*"]
+    fallback_profile: "global"
+  
+  - id: "global"
+    name: "Global Services"
+    prefer_tags: ["notes", "global", "memory"]
+    prompt_fragments:
+      - "prompts/profiles/global.md"
+    # No fallback - global is the root profile
+
+# ============================================================================
+# Capability-based ACL (replaces domain-based policies)
+# ============================================================================
+acl:
+  roles:
+    admin:
+      allow_capabilities: ["*"]         # All capabilities
+      deny_capabilities: []
+    
+    parent:
+      allow_capabilities:
+        - "lights.*"
+        - "scenes.*"
+        - "climate.*"
+        - "blinds.*"
+        - "wifi.*"
+        - "dhcp.*"
+        - "firewall.*"
+        - "devices.list"
+        - "device.block"
+        - "quota.get"
+        - "note.*"
+        - "notes.list"
+        - "notes.search"
+        - "notes.semantic_search"
+      deny_capabilities: []
+    
+    kid:
+      allow_capabilities:
+        - "lights.get"                  # Can check lights status
+        - "climate.get"                 # Can check temperature
+        - "note.get"                    # Can read notes
+        - "note.set"                    # Can save notes
+        - "notes.list"                  # Can list notes
+      deny_capabilities:
+        - "wifi.*"                      # Cannot change WiFi
+        - "firewall.*"                  # Cannot access firewall
+        - "device.block"                # Cannot block devices
+        - "*.set"                       # Cannot modify most things (except note.set)
+    
+    guest:
+      allow_capabilities:
+        - "climate.get"                 # Can check temperature
+        - "note.get"                    # Can read notes
+        - "notes.list"                  # Can list notes
+      deny_capabilities:
+        - "*.set"                       # Cannot modify anything
+        - "wifi.*"
+        - "firewall.*"
+        - "device.block"
+
+# ============================================================================
+# Planner configuration
+# ============================================================================
+planner:
+  weights:
+    semantic: 0.50                      # Semantic similarity (embeddings)
+    keyword: 0.20                       # Keyword matching
+    tags: 0.15                          # Tag affinity (adapter tags vs profile tags)
+    lexicon: 0.15                       # Lexicon matching (room names, devices)
+  
+  thresholds:
+    auto_execute_min: 0.72              # Min confidence to auto-execute
+    delta_min: 0.10                     # Min delta between top 2 candidates
 ```
 
-## Zhrnutie
+Pozri detaily v [docs/CONFIG_SCHEMA.md](docs/CONFIG_SCHEMA.md) a [docs/PROFILES.md](docs/PROFILES.md).
 
-✅ **Plugin** = technológia (openhab, openwrt, notes)
-✅ **Inštancia** = konkrétna konfigurácia + špecifické dáta
-✅ **Doména** = konverzačná téma kombinujúca inštancie
-✅ **Jedna doména = viacero inštancií** (aj z rôznych pluginov)
-✅ **my-smarthome** = oh_home + oh_cabin
-✅ **my-intranet** = kidsweb + standardweb
+## Zhrnutie architektúry
+
+### Staré pojmy (DEPRECATED)
+❌ **Doména** = konverzačná téma (my-smarthome, my-intranet)  
+❌ **Inštancia** = konkrétna konfigurácia pluginu  
+❌ **Domain-based routing** = široké kategórie
+
+### Nové pojmy (AKTUÁLNE)
+✅ **Plugin** = technológia / komunikačný protokol (openhab, openwrt, notes)  
+✅ **Adapter** = konkrétna konfigurácia pluginu s capabilities a tags  
+✅ **Capability** = čo adaptér vie robiť (lights.set, wifi.password.set, note.get)  
+✅ **Profile** = užívateľský kontext s prompt fragments (smarthome, intranet, global)  
+✅ **ACL** = role-based prístup ku capabilities (admin, parent, kid, guest)  
+✅ **Planner** = Intent→Capability→ACL→Scoring→Selection routing engine  
+✅ **Capability-based routing** = jemná granularita, RBAC, disambiguácia
+
+### Mapovanie
+- **my-smarthome** (doména) → **smarthome** (profil) → adapters: oh_home + oh_cabin
+- **my-intranet** (doména) → **intranet** (profil) → adapters: kidsweb + standardweb
+- **general** (doména) → **global** (profil) → adapter: global_notes
+
+### Workflow
+1. **User input** → Planner detekuje capability (keyword matching)
+2. **Find adapters** → ktoré adaptery majú túto capability
+3. **ACL filter** → má user oprávnenie? (role-based s wildcards)
+4. **Scoring** → hybrid scoring (semantic + keyword + tags + lexicon)
+5. **Selection** → vyber najlepší alebo disambiguate
+6. **Profile stack** → [primary, global] pre prompt building
+7. **Dispatch** → execute tool call na vybranom adaptéri
+
+### Backward compatibility
+- `_legacy` mappings v config/assistant.yaml
+- Domain-router je teraz shim volajúci Planner s deprecation warning
+- Fallback na staré domain prompts ak profile prompts neexistujú
+- Dual architektúra - staré aj nové fungujú paralelne
 
 ---
 

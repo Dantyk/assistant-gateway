@@ -2,7 +2,48 @@
 
 ## Overview
 
-Tento dokument popisuje JSON schémy a konfiguračné sekcie pre capability-based routing architektúru.
+Tento dokument popisuje **JSON schémy** a **konfiguračné sekcie** pre **capability-based routing architektúru**.
+
+Všetky JSON schémy sa nachádzajú v `config/schema/` a slúžia na validáciu konfigurácie.
+
+## JSON Schemas Prehľad
+
+| Schema | Súbor | Účel |
+|--------|-------|------|
+| **Capability** | [`capability.schema.json`](../config/schema/capability.schema.json) | Definuje capability (ID, keywords, parameters) |
+| **Adapter** | [`adapter.schema.json`](../config/schema/adapter.schema.json) | Konfigurácia adaptéra (type, path, tags, capabilities) |
+| **Profile** | [`profile.schema.json`](../config/schema/profile.schema.json) | Konfigurácia profilu (name, prefer_tags, prompt_fragments, fallback) |
+| **Assistant** | [`assistant.schema.json`](../config/schema/assistant.schema.json) | Hlavný config schema (adapters, profiles, acl, planner) |
+
+## Použitie JSON Schemas
+
+### Validácia config/assistant.yaml
+
+```bash
+# Pomocou JSON Schema validator (napr. ajv-cli)
+npm install -g ajv-cli
+
+# Validácia
+ajv validate -s config/schema/assistant.schema.json -d config/assistant.yaml
+```
+
+### Programaticky (Node.js)
+
+```javascript
+import Ajv from 'ajv';
+import assistantSchema from './config/schema/assistant.schema.json' assert { type: 'json' };
+import config from './config/assistant.yaml';
+
+const ajv = new Ajv();
+const validate = ajv.compile(assistantSchema);
+const valid = validate(config);
+
+if (!valid) {
+  console.error('Config validation errors:', validate.errors);
+}
+```
+
+---
 
 ## JSON Schemas
 
