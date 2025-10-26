@@ -34,13 +34,17 @@ jobs:
     - name: Validate assistant.yaml against JSON Schema
       run: npm run validate:config
       
+    - name: Check for legacy config keys
+      run: npm run check:legacy
+      
     - name: Validation succeeded
       if: success()
-      run: echo "✅ Configuration is valid according to JSON Schema"
+      run: echo "✅ Configuration is valid and contains no legacy keys"
       
     - name: Validation failed
       if: failure()
       run: |
         echo "❌ Configuration validation failed"
         echo "Please check config/assistant.yaml against config/schema/assistant.schema.json"
+        echo "Run 'npm run check:legacy' to check for deprecated config keys"
         exit 1
