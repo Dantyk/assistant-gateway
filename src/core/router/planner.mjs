@@ -25,17 +25,20 @@ import { embeddingService } from '../embedding/embedding-service.mjs';
  * @param {Object} params.context - Context object { cfg, notesPlugin, role, ... }
  * @returns {Promise<PlanResult>}
  */
-export async function plan({ text, intent, user, context }) {
+async function plan({ text, intent, user, context }) {
   const cfg = context.cfg || {};
   const role = context.role || 'guest';
+  const startTime = Date.now();
   
   // Step 1: Intent → Capability mapping
   const capability = await detectCapability(text, intent, cfg);
   if (!capability) {
-    return {
+    const result = {
       action: 'no_capability',
       reason: 'Neviem určiť, čo máte na mysli. Skúste inú formuláciu.'
     };
+    logPlannerDecision({ actor: user, role, result, duration: Date.now() - startTime, cfg });
+    return result;
   }
 
   // Step 2: Resolve profile stack
@@ -45,29 +48,55 @@ export async function plan({ text, intent, user, context }) {
   const candidates = await findCandidateAdapters(capability, profileStack, cfg);
   
   if (candidates.length === 0) {
-    return {
+    const result = {
       action: 'no_capability',
       capabilityId: capability.id,
       reason: `Nemám prístup k funkcii "${capability.id}". Žiadny adapter túto schopnosť neposkytuje.`
     };
+    logPlannerDecision({ actor: user, role, capabilityId: capability.id, result, candidates: [], duration: Date.now() - startTime, cfg });
+    return result;
   }
 
   // Step 4: ACL filtering
   const allowedCandidates = await filterByACL(candidates, user, role, capability, cfg);
   
   if (allowedCandidates.length === 0) {
-    return {
+    const result = {
       action: 'forbidden',
       capabilityId: capability.id,
       reason: `Nemáte oprávnenie na túto akciu (${capability.id}).`
     };
+    logPlannerDecision({ 
+      actor: user, 
+      role, 
+      capabilityId: capability.id, 
+      result, 
+      candidates: candidates.map(c => ({ adapterId: c.adapterId, blocked: true })),
+      duration: Date.now() - startTime, 
+      cfg 
+    });
+    return result;
   }
 
   // Step 5: Scoring & ranking
   const scoredCandidates = await scoreCandidates(allowedCandidates, text, profileStack, cfg);
 
   // Step 6: Selection logic
-  return selectAdapter(scoredCandidates, capability, cfg);
+  const result = selectAdapter(scoredCandidates, capability, cfg);
+  
+  // Telemetry: log decision with full context
+  logPlannerDecision({ 
+    actor: user, 
+    role, 
+    capabilityId: capability.id, 
+    result, 
+    candidates: scoredCandidates.map(c => ({ adapterId: c.adapterId, score: c.confidence })),
+    profileStack,
+    duration: Date.now() - startTime,
+    cfg 
+  });
+  
+  return result;
 }
 
 /**
@@ -501,6 +530,48 @@ function selectAdapter(scoredCandidates, capability, cfg) {
     ],
     candidates: scoredCandidates
   };
+}
+
+/**
+ * Log structured telemetry for Planner decisions
+ * PII-safe: no secrets, hashed user IDs recommended
+ */
+function logPlannerDecision({ actor, role, capabilityId, result, candidates = [], profileStack, duration, cfg }) {
+  const weights = cfg?.planner?.scoring?.weights || {};
+  const thresholds = cfg?.planner?.scoring?.thresholds || {};
+  
+  const telemetry = {
+    timestamp: new Date().toISOString(),
+    actor: actor || 'unknown', // Consider hashing in production
+    role: role || 'unknown',
+    capabilityId: capabilityId || null,
+    action: result.action,
+    selectedAdapterId: result.selectedAdapterId || null,
+    confidence: result.confidence || null,
+    candidates: candidates.slice(0, 5).map(c => ({
+      adapterId: c.adapterId,
+      score: typeof c.score === 'number' ? Math.round(c.score * 1000) / 1000 : null,
+      blocked: c.blocked || false
+    })),
+    profileStack: profileStack ? {
+      primary: profileStack.primary,
+      global: profileStack.global
+    } : null,
+    thresholds: {
+      auto_execute_min: thresholds.auto_execute_min || 0.72,
+      delta_min: thresholds.delta_min || 0.10
+    },
+    weights: {
+      semantic_sim: weights.semantic_sim || 0.50,
+      keyword_bm25: weights.keyword_bm25 || 0.20,
+      tags_match: weights.tags_match || 0.15,
+      lexicon_boost: weights.lexicon_boost || 0.15
+    },
+    duration_ms: duration
+  };
+  
+  // Log as single JSON line for structured logging systems (e.g., ELK, Splunk)
+  console.log('[PLANNER_TELEMETRY]', JSON.stringify(telemetry));
 }
 
 export {
