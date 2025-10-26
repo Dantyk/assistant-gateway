@@ -1,0 +1,29 @@
+{
+  "$id": "https://example.com/schema/assistant.schema.json",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "adapters": { "type": "array", "items": { "$ref": "adapter.schema.json" } },
+    "profiles": { "type": "array", "items": { "$ref": "profile.schema.json" } },
+    "acl": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "roles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "allow_capabilities": { "type": "array", "items": { "type": "string" } },
+              "deny_capabilities": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["allow_capabilities"]
+          }
+        }
+      }
+    },
+    "planner": { "type": "object" }
+  },
+  "required": ["adapters", "profiles"]
+}

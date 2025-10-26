@@ -1,0 +1,30 @@
+{
+  "$id": "https://example.com/schema/adapter.schema.json",
+  "type": "object",
+  "required": ["id", "type", "path"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]+$" },
+    "type": { "type": "string", "enum": ["openhab", "openwrt", "notes"] },
+    "path": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inherit": { "type": "boolean", "default": true },
+        "disables": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$" },
+          "default": []
+        },
+        "extras": {
+          "type": "array",
+          "items": { "$ref": "capability.schema.json" },
+          "default": []
+        }
+      },
+      "default": { "inherit": true, "disables": [], "extras": [] }
+    }
+  }
+}

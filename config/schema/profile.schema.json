@@ -1,0 +1,29 @@
+{
+  "$id": "https://example.com/schema/profile.schema.json",
+  "type": "object",
+  "required": ["id", "prompt_fragments"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+    "name": { "type": "string" },
+    "prefer_tags": { "type": "array", "items": { "type": "string" }, "default": [] },
+    "default_adapter": { "type": "string" },
+    "prompt_fragments": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "acl_hints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "required_capabilities": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+|\\.\\*)+$" }
+        },
+        "required_role": { "type": "string" }
+      }
+    },
+    "fallback_profile": { "type": "string" }
+  }
+}
