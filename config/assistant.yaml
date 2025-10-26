@@ -250,3 +250,9 @@ planner:
       #   auto_execute_min: 0.90
       #   delta_min: 0.20
 
+# Rate limiting (per-actor token bucket)
+rate_limit:
+  capacity: 20           # Max tokens per actor bucket
+  refill_rate: 2         # Tokens added per refill interval
+  refill_interval: 1000  # Refill interval in milliseconds (1s)
+

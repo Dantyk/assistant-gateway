@@ -21,6 +21,7 @@ import { embeddingService } from './core/embedding/embedding-service.mjs';
 import { resolveUserRole } from './core/auth/role-resolver.mjs';
 import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
 import { redactUserInput } from './core/telemetry/redact.mjs';
+import { RateLimiter, rateLimitMiddleware } from './core/http/rate-limit.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -98,6 +99,14 @@ const app = express();
 app.disable('x-powered-by');
 if (serverCfg.trust_proxy) app.set('trust proxy', 1);
 
+// Initialize per-actor rate limiter
+const rateLimiterCfg = cfg.rate_limit || {};
+const actorRateLimiter = new RateLimiter({
+  capacity: rateLimiterCfg.capacity || 20,
+  refillRate: rateLimiterCfg.refill_rate || 2,
+  refillInterval: rateLimiterCfg.refill_interval || 1000
+});
+
 // Helmet – priateľské pre HTTP/LAN (žiadne vynútené COOP/COEP/HTTPS)
 app.use(helmet({
   crossOriginOpenerPolicy: false,
@@ -138,6 +147,9 @@ app.use('/assistant', express.static('public', { index: 'index.html', etag: true
 const rpm = Number.isFinite(serverCfg.rate_limit_per_min) ? serverCfg.rate_limit_per_min : 60;
 app.use('/api/', rateLimit({ windowMs: 60 * 1000, max: rpm, standardHeaders: true, legacyHeaders: false }));
 app.use('/api/', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+
+// Per-actor token bucket rate limiting (applied to all /api routes)
+app.use('/api/', rateLimitMiddleware(actorRateLimiter, resolveActor));
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Tool definícia pre Chat Completions: generické volanie backendu
