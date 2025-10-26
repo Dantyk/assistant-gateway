@@ -183,3 +183,157 @@ instances:
   - id: "global_notes"
     type: "notes"
     path: "./instances/notes/global_notes"
+
+# ============================================================================
+# NEW: Capability-based routing architecture
+# ============================================================================
+
+# Backward compatibility: map old domain names to new profiles
+_legacy:
+  domains_to_profiles:
+    my-smarthome: smarthome
+    my-intranet: intranet
+    general: global
+  profiles_to_domains:
+    smarthome: my-smarthome
+    intranet: my-intranet
+    global: general
+
+# Adapters (replaces instances in new architecture)
+# Each adapter provides specific capabilities
+adapters:
+  - id: "oh_home"
+    type: "openhab"
+    path: "./instances/openhab/oh_home"
+    tags: ["smarthome", "home", "main"]
+    capabilities:
+      inherit: true  # Inherit all BASE_CAPABILITIES from openhab plugin
+      disables: []   # Can disable specific capabilities
+      extras: []     # Can add adapter-specific capabilities
+  
+  - id: "oh_cabin"
+    type: "openhab"
+    path: "./instances/openhab/oh_cabin"
+    tags: ["smarthome", "cabin"]
+    capabilities:
+      inherit: true
+      disables: []
+      extras: []
+  
+  - id: "kidsweb"
+    type: "openwrt"
+    path: "./instances/openwrt/kidsweb"
+    tags: ["intranet", "router", "kids", "main-network"]
+    capabilities:
+      inherit: true
+      disables: []
+      extras: []
+  
+  - id: "standardweb"
+    type: "openwrt"
+    path: "./instances/openwrt/standardweb"
+    tags: ["intranet", "router", "standard"]
+    capabilities:
+      inherit: true
+      disables: []
+      extras: []
+  
+  - id: "global_notes"
+    type: "notes"
+    path: "./instances/notes/global_notes"
+    tags: ["notes", "global", "memory"]
+    capabilities:
+      inherit: true
+      disables: []
+      extras: []
+
+# Profiles: user/context preferences
+profiles:
+  - id: "global"
+    name: "Global Services"
+    prefer_tags: ["notes", "global", "memory"]
+    prompt_fragments:
+      - "prompts/profiles/global.md"
+    # No fallback - global is the root profile
+  
+  - id: "smarthome"
+    name: "Smart Home Control"
+    prefer_tags: ["smarthome", "home", "cabin"]
+    default_adapter: "oh_home"
+    prompt_fragments:
+      - "prompts/profiles/smarthome.md"
+    acl_hints:
+      required_capabilities: ["lights.*", "scenes.*", "climate.*", "blinds.*"]
+    fallback_profile: "global"
+  
+  - id: "intranet"
+    name: "Network & Firewall Management"
+    prefer_tags: ["intranet", "router", "network"]
+    default_adapter: "kidsweb"
+    prompt_fragments:
+      - "prompts/profiles/intranet.md"
+    acl_hints:
+      required_capabilities: ["wifi.*", "dhcp.*", "firewall.*", "device.block", "quota.*"]
+    fallback_profile: "global"
+
+# Capability-based ACL (replaces domain-based policies)
+acl:
+  roles:
+    admin:
+      allow_capabilities: ["*"]  # All capabilities
+      deny_capabilities: []
+    
+    parent:
+      allow_capabilities:
+        - "lights.*"
+        - "scenes.*"
+        - "climate.*"
+        - "blinds.*"
+        - "wifi.*"
+        - "dhcp.*"
+        - "firewall.*"
+        - "devices.list"
+        - "device.block"
+        - "quota.get"
+        - "note.*"
+        - "notes.list"
+        - "notes.search"
+        - "notes.semantic_search"
+      deny_capabilities: []
+    
+    kid:
+      allow_capabilities:
+        - "lights.get"       # Can check lights status
+        - "climate.get"      # Can check temperature
+        - "note.get"         # Can read notes
+        - "note.set"         # Can save notes
+        - "notes.list"       # Can list notes
+      deny_capabilities:
+        - "wifi.*"           # Cannot change WiFi
+        - "firewall.*"       # Cannot access firewall
+        - "device.block"     # Cannot block devices
+        - "*.set"            # Cannot modify most things (except note.set)
+    
+    guest:
+      allow_capabilities:
+        - "climate.get"      # Can check temperature
+        - "note.get"         # Can read notes
+        - "notes.list"       # Can list notes
+      deny_capabilities:
+        - "*.set"            # Cannot modify anything
+        - "wifi.*"
+        - "firewall.*"
+        - "device.block"
+
+# Planner configuration
+planner:
+  weights:
+    semantic: 0.50    # Semantic similarity (embeddings)
+    keyword: 0.20     # Keyword matching
+    tags: 0.15        # Tag affinity (adapter tags vs profile tags)
+    lexicon: 0.15     # Lexicon matching (room names, devices)
+  
+  thresholds:
+    auto_execute_min: 0.72   # Min confidence to auto-execute
+    delta_min: 0.10          # Min delta between top candidates
+
