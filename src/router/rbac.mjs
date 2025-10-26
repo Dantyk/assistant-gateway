@@ -12,6 +12,45 @@ export function resolveRole(ctx) {
 }
 
 /**
+ * Filtruje domény podľa RBAC politík (pre-filter)
+ * @param {Array} domains - Zoznam všetkých domén z config.domains
+ * @param {Object} authConfig - config.auth objekt s policies
+ * @param {string} userRole - Rola používateľa (admin, parent, kid, guest)
+ * @returns {Array} Filtrované domény, ktoré môže daná rola pristupovať
+ */
+export function filterEligibleDomains(domains, authConfig, userRole) {
+  if (!authConfig?.policies?.domains) {
+    // Žiadne RBAC politiky -> vrať všetky domény
+    return domains;
+  }
+  
+  const domainPolicies = authConfig.policies.domains;
+  
+  return domains.filter(domain => {
+    const domainName = domain.name;
+    const policy = domainPolicies[domainName];
+    
+    if (!policy) {
+      // Žiadna politika pre túto doménu -> povoliť všetkým rolám
+      return true;
+    }
+    
+    // Kontrola allowed_roles (whitelist)
+    if (policy.allowed_roles && Array.isArray(policy.allowed_roles)) {
+      return policy.allowed_roles.includes(userRole);
+    }
+    
+    // Kontrola denied_roles (blacklist)
+    if (policy.denied_roles && Array.isArray(policy.denied_roles)) {
+      return !policy.denied_roles.includes(userRole);
+    }
+    
+    // Žiadne pravidlá -> povoliť
+    return true;
+  });
+}
+
+/**
  * Capability-based ACL check
  * Checks if user/role is allowed to execute a specific capability
  * 
