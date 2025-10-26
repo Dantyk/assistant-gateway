@@ -298,14 +298,19 @@ histogram_quantile(0.95, rate(assistant_request_duration_seconds_bucket[5m]))
 
 #### 5. Confirmation gate blocking actions
 
+**Note:** Confirmation gate runs in **dispatcher** (not planner), checking capability IDs after routing.
+
 **Symptoms:**
 ```json
 {
   "ok": false,
   "action": "ask_confirmation",
-  "message": "Táto akcia je riziková (firewall.set). Naozaj to chceš urobiť?"
+  "message": "Táto akcia je riziková (firewall.set). Naozaj to chceš urobiť?",
+  "httpStatus": 412
 }
 ```
+
+**HTTP Status:** `412 Precondition Failed` - indicates user confirmation is required before execution.
 
 **Solutions:**
 - User must explicitly confirm risky actions
