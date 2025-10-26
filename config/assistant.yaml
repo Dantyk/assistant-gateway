@@ -4,6 +4,9 @@ instructions_root: "./prompts"
 features:
   planner_routing: true  # Enable new capability-based Planner routing (default: true)
                          # Set to false to use legacy domain-router (deprecated)
+  
+  dry_run: false         # When true, dispatcher returns mock responses without executing
+                         # Useful for testing, demos, or safe planning preview
 
 auth:
   # IP-based Single Sign-On (SSO)

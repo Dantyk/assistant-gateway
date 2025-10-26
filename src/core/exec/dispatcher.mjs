@@ -100,6 +100,24 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
         };
       }
       
+      // Dry-run mode: return mock response without execution
+      if (globalCfg.features?.dry_run) {
+        console.log(`🧪 [DRY-RUN] Would execute: ${plugin}.${operation} on ${selectedAdapterId}`);
+        return {
+          ok: true,
+          dry_run: true,
+          message: `[DRY-RUN] Plánované: ${operation} na ${selectedAdapterId} (plugin: ${plugin})`,
+          plan: {
+            adapterId: selectedAdapterId,
+            plugin,
+            operation,
+            args,
+            confidence: planResult.confidence
+          },
+          httpStatus: 200,
+        };
+      }
+      
       return await dispatchToolCall({
         plugin,
         instance: selectedAdapterId,
