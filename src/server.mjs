@@ -23,6 +23,7 @@ import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
 import { redactUserInput } from './core/telemetry/redact.mjs';
 import { RateLimiter, rateLimitMiddleware } from './core/http/rate-limit.mjs';
 import { healthCheck as vectorHealthCheck } from './core/vector/vector-store.mjs';
+import { metrics, collectMetrics } from './core/telemetry/metrics.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -151,6 +152,21 @@ app.use('/api/', (_req, res, next) => { res.set('Cache-Control', 'no-store'); ne
 
 // Per-actor token bucket rate limiting (applied to all /api routes)
 app.use('/api/', rateLimitMiddleware(actorRateLimiter, resolveActor));
+
+// Metrics middleware (track all /api requests)
+app.use('/api/', (req, res, next) => {
+  const end = metrics.latency.startTimer({ 
+    route: req.path, 
+    method: req.method 
+  });
+  
+  res.on('finish', () => {
+    end();
+    // Don't increment request counter here - do it in specific handlers
+  });
+  
+  next();
+});
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Tool definícia pre Chat Completions: generické volanie backendu
@@ -618,6 +634,9 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     
     const reply = await orchestrate(input, req);
     
+    // Track successful request
+    metrics.requests.inc({ action: 'command', adapter: 'orchestrate' });
+    
     console.log('───────────────────────────────────────────────────────────────');
     console.log(`📤 [RESPONSE] ${new Date().toISOString()}`);
     console.log(`✅ Reply length: ${reply?.length || 0} chars`);
@@ -626,6 +645,9 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     
     return res.json({ status: 'completed', reply });
   } catch (e) {
+    // Track error
+    metrics.errors.inc({ type: e.name || 'UnknownError' });
+    
     console.log('───────────────────────────────────────────────────────────────');
     console.log(`❌ [ERROR] ${new Date().toISOString()}`);
     console.log(`Error: ${e.message || e}`);
@@ -716,6 +738,28 @@ app.get('/healthz', (_req, res) => {
   const status = health.ok ? 200 : 503;
   return res.status(status).json(health);
 });
+
+app.get('/metrics', (_req, res) => {
+  try {
+    // Update adapter count gauge
+    const adapterCount = Object.keys(global.REGISTRY || {}).length;
+    metrics.adapters.set({ type: 'all' }, adapterCount);
+    
+    // Update rate limiter stats
+    const rateLimiterStats = actorRateLimiter.getStats();
+    for (const bucket of rateLimiterStats.buckets) {
+      metrics.rateLimitTokens.set({ actor: bucket.actorId }, bucket.tokens);
+    }
+    
+    const metricsText = collectMetrics();
+    res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.send(metricsText);
+  } catch (err) {
+    console.error('[metrics] Error collecting metrics:', err);
+    res.status(500).send('Error collecting metrics');
+  }
+});
+
 app.get('/', (_req, res) => res.redirect('/assistant/'));
 
 // ───────────────────────────────────────────────────────────────────────────────
