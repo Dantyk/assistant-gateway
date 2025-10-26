@@ -10,7 +10,11 @@ function lc(s) { return String(s || '').toLowerCase(); }
 
 /**
  * Base capabilities provided by OpenHAB plugin
- * All openHAB adapters inherit these by default
+ * All openHAB adapters inherit these by default.
+ * 
+ * Note: Capability IDs are relaxed strings - adapters can define custom
+ * capabilities beyond this base set. Use constants from types.mjs as helpers,
+ * or define adapter-specific IDs as needed.
  */
 export const BASE_CAPABILITIES = [
   {

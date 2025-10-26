@@ -12,7 +12,11 @@ const pexec = promisify(execFile);
 
 /**
  * Base capabilities provided by OpenWrt plugin
- * All OpenWrt adapters (routers, APs) inherit these by default
+ * All OpenWrt adapters inherit these by default.
+ * 
+ * Note: Capability IDs are relaxed strings - adapters can define custom
+ * capabilities beyond this base set. Use constants from types.mjs as helpers,
+ * or define adapter-specific IDs as needed.
  */
 export const BASE_CAPABILITIES = [
   {

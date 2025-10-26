@@ -17,7 +17,11 @@ function now() { return Math.floor(Date.now()/1000); }
 
 /**
  * Base capabilities provided by Notes plugin
- * All notes adapters (memory, knowledge base) inherit these
+ * All notes adapters (memory, knowledge base) inherit these.
+ * 
+ * Note: Capability IDs are relaxed strings - adapters can define custom
+ * capabilities beyond this base set. Use constants from types.mjs as helpers,
+ * or define adapter-specific IDs as needed.
  */
 export const BASE_CAPABILITIES = [
   {
