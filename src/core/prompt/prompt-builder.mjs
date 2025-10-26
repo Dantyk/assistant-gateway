@@ -26,20 +26,16 @@ export function buildPromptFromProfileStack(cfg, profileStack, instances = []) {
   for (const profileName of profiles) {
     if (!profileName) continue;
     
-    // Try new profile path first
+    // Load from prompts/profiles/ (single source of truth)
     const profilePath = abs(root, `prompts/profiles/${profileName}.md`);
-    let content = read(profilePath).trim();
+    const content = read(profilePath).trim();
     
-    // Fallback to legacy domain path
-    if (!content) {
-      const legacyPath = abs(root, `prompts/domains/${profileName}.md`);
-      content = read(legacyPath).trim();
-      if (content) {
-        console.warn(`[prompt-builder] Using legacy domain prompt: ${legacyPath} (migrate to prompts/profiles/)`);
-      }
+    if (content) {
+      fragments.push(content);
+    } else {
+      console.warn(`[prompt-builder] Profile prompt not found: ${profilePath}`);
+      console.warn(`[prompt-builder] Legacy prompts/domains/ folder has been removed. Use prompts/profiles/ instead.`);
     }
-    
-    if (content) fragments.push(content);
   }
   
   // Load instance prompts
