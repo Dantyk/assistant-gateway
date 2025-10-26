@@ -24,6 +24,7 @@ import { redactUserInput } from './core/telemetry/redact.mjs';
 import { RateLimiter, rateLimitMiddleware } from './core/http/rate-limit.mjs';
 import { healthCheck as vectorHealthCheck } from './core/vector/vector-store.mjs';
 import { metrics, collectMetrics } from './core/telemetry/metrics.mjs';
+import { logger } from './core/telemetry/logger.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -618,41 +619,44 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
       || req.ip 
       || req.socket?.remoteAddress 
       || 'unknown';
-    const userAgent = req.headers['user-agent'] || 'unknown';
-    const timestamp = new Date().toISOString();
+    const startTime = Date.now();
     
-    console.log('');
-    console.log('═══════════════════════════════════════════════════════════════');
-    console.log(`📥 [REQUEST] ${timestamp}`);
-    console.log(`👤 Actor: ${actor}`);
-    console.log(`🌐 IP: ${req.ip || req.socket?.remoteAddress || 'unknown'}`);
-    console.log(`🔑 X-User-ID: ${req.headers['x-user-id'] || 'not set'}`);
-    console.log(`🍪 Cookie user_id: ${req.cookies?.user_id || 'not set'}`);
-    console.log(`🖥️  User-Agent: ${userAgent.substring(0, 80)}${userAgent.length > 80 ? '...' : ''}`);
-    console.log(`💬 Input: "${redactUserInput(input).substring(0, 100)}${input.length > 100 ? '...' : ''}"`);
-    console.log('───────────────────────────────────────────────────────────────');
+    logger.info('Incoming request', {
+      path: req.path,
+      method: req.method,
+      actor,
+      ip: req.ip || req.socket?.remoteAddress || 'unknown',
+      input_preview: redactUserInput(input).substring(0, 100)
+    });
     
     const reply = await orchestrate(input, req);
+    const durationMs = Date.now() - startTime;
     
     // Track successful request
     metrics.requests.inc({ action: 'command', adapter: 'orchestrate' });
     
-    console.log('───────────────────────────────────────────────────────────────');
-    console.log(`📤 [RESPONSE] ${new Date().toISOString()}`);
-    console.log(`✅ Reply length: ${reply?.length || 0} chars`);
-    console.log('═══════════════════════════════════════════════════════════════');
-    console.log('');
+    logger.info('Request completed', {
+      path: req.path,
+      method: req.method,
+      actor,
+      status: 200,
+      duration_ms: durationMs,
+      reply_length: reply?.length || 0
+    });
     
     return res.json({ status: 'completed', reply });
   } catch (e) {
     // Track error
     metrics.errors.inc({ type: e.name || 'UnknownError' });
     
-    console.log('───────────────────────────────────────────────────────────────');
-    console.log(`❌ [ERROR] ${new Date().toISOString()}`);
-    console.log(`Error: ${e.message || e}`);
-    console.log('═══════════════════════════════════════════════════════════════');
-    console.log('');
+    logger.error('Request failed', {
+      path: req.path,
+      method: req.method,
+      actor,
+      status: 500,
+      error: e.message || String(e)
+    });
+    
     return res.status(500).json({ error: String(e.message || e) });
   }
 });
@@ -710,11 +714,16 @@ app.get(['/api/whoami', '/assistant/api/whoami'], async (req, res) => {
       requiresLogin: authMethod === 'unknown'
     });
   } catch (e) {
+    logger.error('whoami endpoint failed', {
+      path: req.path,
+      status: 500,
+      error: e.message || String(e)
+    });
     return res.status(500).json({ error: String(e.message || e) });
   }
 });
 
-app.get('/healthz', (_req, res) => {
+app.get('/healthz', (req, res) => {
   const health = {
     ok: true,
     timestamp: Date.now(),
@@ -736,10 +745,17 @@ app.get('/healthz', (_req, res) => {
   health.ok = health.vector_db.ok;
   
   const status = health.ok ? 200 : 503;
+  
+  logger.info('Health check', {
+    path: req.path,
+    status,
+    vector_db_ok: health.vector_db.ok
+  });
+  
   return res.status(status).json(health);
 });
 
-app.get('/metrics', (_req, res) => {
+app.get('/metrics', (req, res) => {
   try {
     // Update adapter count gauge
     const adapterCount = Object.keys(global.REGISTRY || {}).length;
@@ -754,8 +770,18 @@ app.get('/metrics', (_req, res) => {
     const metricsText = collectMetrics();
     res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
     res.send(metricsText);
+    
+    logger.debug('Metrics exported', {
+      path: req.path,
+      adapters: adapterCount,
+      actors: rateLimiterStats.actorCount
+    });
   } catch (err) {
-    console.error('[metrics] Error collecting metrics:', err);
+    logger.error('Metrics collection failed', {
+      path: req.path,
+      status: 500,
+      error: err.message || String(err)
+    });
     res.status(500).send('Error collecting metrics');
   }
 });
