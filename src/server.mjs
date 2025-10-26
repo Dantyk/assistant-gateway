@@ -20,6 +20,7 @@ import { saveLastProfile } from './core/router/profile-resolver.mjs';
 import { embeddingService } from './core/embedding/embedding-service.mjs';
 import { resolveUserRole } from './core/auth/role-resolver.mjs';
 import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
+import { redactUserInput } from './core/telemetry/redact.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -253,7 +254,7 @@ async function runOneDomain({ userInput, domainName, instances, profileStack }) 
 // Orchestrácia: výber domén (aj multi-target), výber inštancií, spustenie paralelne
 // ───────────────────────────────────────────────────────────────────────────────
 async function orchestrate(userInput, req) {
-  console.log(`\n🎯 [ORCHESTRATE] User input: "${userInput}"`);
+  console.log(`\n🎯 [ORCHESTRATE] User input: "${redactUserInput(userInput)}"`);
   let actor = resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
   console.log(`👤 [ORCHESTRATE] Initial actor: ${actor}`);
   
@@ -599,7 +600,7 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     console.log(`🔑 X-User-ID: ${req.headers['x-user-id'] || 'not set'}`);
     console.log(`🍪 Cookie user_id: ${req.cookies?.user_id || 'not set'}`);
     console.log(`🖥️  User-Agent: ${userAgent.substring(0, 80)}${userAgent.length > 80 ? '...' : ''}`);
-    console.log(`💬 Input: "${input.substring(0, 100)}${input.length > 100 ? '...' : ''}"`);
+    console.log(`💬 Input: "${redactUserInput(input).substring(0, 100)}${input.length > 100 ? '...' : ''}"`);
     console.log('───────────────────────────────────────────────────────────────');
     
     const reply = await orchestrate(input, req);

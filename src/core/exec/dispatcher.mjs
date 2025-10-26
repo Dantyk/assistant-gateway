@@ -5,6 +5,7 @@ import YAML from 'yaml';
 
 import { expandEnvInObject } from '../loader.mjs';
 import { plan } from '../router/planner.mjs';
+import { redact } from '../telemetry/redact.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -193,6 +194,9 @@ export async function dispatchToolCall(args, globalCfg) {
     });
     return out;
   } catch (e) {
-    return { ok: false, error: String(e?.message || e) };
+    // Redact sensitive data from error logs
+    const errorMessage = String(e?.message || e);
+    console.error('[dispatcher] Tool call failed:', redact(errorMessage));
+    return { ok: false, error: errorMessage };
   }
 }

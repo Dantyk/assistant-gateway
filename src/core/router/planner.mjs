@@ -2,6 +2,7 @@
 // Capability-based routing planner: Intent → Capability → ACL → Profile Stack → Scoring → Selection
 
 import { embeddingService } from '../embedding/embedding-service.mjs';
+import { redactUserInput } from '../telemetry/redact.mjs';
 
 /**
  * Get friendly label for adapter (fallback to ID if no label configured)
@@ -48,7 +49,7 @@ async function plan({ text, intent, user, context }) {
       action: 'no_capability',
       reason: 'Neviem určiť, čo máte na mysli. Skúste inú formuláciu.'
     };
-    logPlannerDecision({ actor: user, role, result, duration: Date.now() - startTime, cfg });
+    logPlannerDecision({ actor: user, role, result, duration: Date.now() - startTime, cfg, userInput: text });
     return result;
   }
 
@@ -64,7 +65,7 @@ async function plan({ text, intent, user, context }) {
       capabilityId: capability.id,
       reason: `Nemám prístup k funkcii "${capability.id}". Žiadny adapter túto schopnosť neposkytuje.`
     };
-    logPlannerDecision({ actor: user, role, capabilityId: capability.id, result, candidates: [], duration: Date.now() - startTime, cfg });
+    logPlannerDecision({ actor: user, role, capabilityId: capability.id, result, candidates: [], duration: Date.now() - startTime, cfg, userInput: text });
     return result;
   }
 
@@ -84,7 +85,8 @@ async function plan({ text, intent, user, context }) {
       result, 
       candidates: candidates.map(c => ({ adapterId: c.adapterId, blocked: true })),
       duration: Date.now() - startTime, 
-      cfg 
+      cfg,
+      userInput: text
     });
     return result;
   }
@@ -104,7 +106,8 @@ async function plan({ text, intent, user, context }) {
     candidates: scoredCandidates.map(c => ({ adapterId: c.adapterId, score: c.confidence })),
     profileStack,
     duration: Date.now() - startTime,
-    cfg 
+    cfg,
+    userInput: text
   });
   
   return result;
@@ -548,9 +551,9 @@ function selectAdapter(scoredCandidates, capability, cfg) {
 
 /**
  * Log structured telemetry for Planner decisions
- * PII-safe: no secrets, hashed user IDs recommended
+ * PII-safe: no secrets, hashed user IDs recommended, user input redacted
  */
-function logPlannerDecision({ actor, role, capabilityId, result, candidates = [], profileStack, duration, cfg }) {
+function logPlannerDecision({ actor, role, capabilityId, result, candidates = [], profileStack, duration, cfg, userInput }) {
   const weights = cfg?.planner?.scoring?.weights || {};
   const thresholds = cfg?.planner?.scoring?.thresholds || {};
   
@@ -558,6 +561,7 @@ function logPlannerDecision({ actor, role, capabilityId, result, candidates = []
     timestamp: new Date().toISOString(),
     actor: actor || 'unknown', // Consider hashing in production
     role: role || 'unknown',
+    userInput: userInput ? redactUserInput(userInput) : null, // PII-safe
     capabilityId: capabilityId || null,
     action: result.action,
     selectedAdapterId: result.selectedAdapterId || null,
