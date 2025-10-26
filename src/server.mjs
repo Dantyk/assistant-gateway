@@ -380,17 +380,27 @@ async function orchestrate(userInput, req) {
     }
   };
   
+  // Check feature flag for Planner routing
+  const usePlannerRouting = cfg.features?.planner_routing !== false; // Default to true
+  
   // Use new Planner (capability-based routing)
   let planResult;
-  let usePlanner = true;
+  let usePlanner = usePlannerRouting;
   
-  try {
-    console.log('🔀 [ORCHESTRATE] Using capability-based Planner...');
-    planResult = await plan({ text: userInput, user: actor, context: {}, cfg });
-    console.log(`📂 [ORCHESTRATE] Planner result:`, JSON.stringify(planResult, null, 2));
-  } catch (error) {
-    console.error('[orchestrate] Planner failed, falling back to old router:', error);
-    usePlanner = false;
+  if (!usePlannerRouting) {
+    console.warn('⚠️  [ORCHESTRATE] Feature flag "planner_routing" is disabled. Using legacy domain-router (DEPRECATED).');
+    console.warn('⚠️  [ORCHESTRATE] Legacy routing will be removed in future versions. Please migrate to capability-based Planner.');
+  }
+  
+  if (usePlannerRouting) {
+    try {
+      console.log('🔀 [ORCHESTRATE] Using capability-based Planner...');
+      planResult = await plan({ text: userInput, user: actor, context: {}, cfg });
+      console.log(`📂 [ORCHESTRATE] Planner result:`, JSON.stringify(planResult, null, 2));
+    } catch (error) {
+      console.error('[orchestrate] Planner failed, falling back to old router:', error);
+      usePlanner = false;
+    }
   }
   
   // Handle Planner actions or fallback to old router
@@ -481,6 +491,9 @@ async function orchestrate(userInput, req) {
   
   // FALLBACK: Use old router if Planner failed or returned unknown action
   if (!usePlanner) {
+    if (!usePlannerRouting) {
+      console.warn('⚠️  [ORCHESTRATE] Using legacy domain-router due to feature flag "planner_routing" = false');
+    }
     console.log('🔄 [ORCHESTRATE] Fallback to old domain router...');
     let routerResult;
     try {

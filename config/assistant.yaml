@@ -1,5 +1,10 @@
 instructions_root: "./prompts"
 
+# Feature flags
+features:
+  planner_routing: true  # Enable new capability-based Planner routing (default: true)
+                         # Set to false to use legacy domain-router (deprecated)
+
 auth:
   # IP-based Single Sign-On (SSO)
   # Maps IP addresses to user IDs for automatic authentication
