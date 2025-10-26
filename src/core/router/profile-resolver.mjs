@@ -1,6 +1,11 @@
 // src/core/router/profile-resolver.mjs
 // Profile stack resolution and profile selection logic
 
+import { ProfileCache } from '../auth/profile-cache.mjs';
+
+// Global profile cache instance (15s TTL, 100 max entries)
+const profileCache = new ProfileCache({ maxSize: 100, ttl: 15000 });
+
 /**
  * @typedef {Object} ProfileStack
  * @property {Object} primary - Primary active profile
@@ -20,6 +25,16 @@
 export async function resolveProfileStack({ text, user, context }) {
   const cfg = context.cfg || {};
   const notesPlugin = context.notesPlugin;
+  
+  // Check cache first (use user + text hash as key for simplicity)
+  const cacheKey = `${user}:${text.substring(0, 50)}`;
+  const cached = profileCache.get(cacheKey);
+  if (cached) {
+    console.log(`[profile-resolver] Cache HIT for user=${user}`);
+    return cached;
+  }
+  
+  console.log(`[profile-resolver] Cache MISS for user=${user}`);
   
   // 1. Try to load last used profile from notes
   const lastProfile = await loadLastProfile(user, notesPlugin, cfg);
@@ -50,10 +65,16 @@ export async function resolveProfileStack({ text, user, context }) {
   
   if (!primaryProfile) {
     console.warn(`[profile-resolver] Profile ${primaryProfileId} not found, using global`);
-    return {
+    const fallbackStack = {
       primary: globalProfile || { id: 'global', prefer_tags: ['global'], prompt_fragments: [] },
       global: globalProfile || { id: 'global', prefer_tags: ['global'], prompt_fragments: [] }
     };
+    
+    // Cache fallback result too
+    const cacheKey = `${user}:${text.substring(0, 50)}`;
+    profileCache.set(cacheKey, fallbackStack);
+    
+    return fallbackStack;
   }
   
   // Resolve fallback chain (max depth 2-3, prevent cycles)
@@ -74,6 +95,10 @@ export async function resolveProfileStack({ text, user, context }) {
   if (!stack.global) {
     stack.global = stack.primary;
   }
+  
+  // Cache the result
+  const cacheKey = `${user}:${text.substring(0, 50)}`;
+  profileCache.set(cacheKey, stack);
   
   return stack;
 }
