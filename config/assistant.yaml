@@ -233,4 +233,17 @@ planner:
   thresholds:
     auto_execute_min: 0.72   # Min confidence to auto-execute
     delta_min: 0.10          # Min delta between top candidates
+    
+    # Per-capability threshold overrides (optional)
+    # Use this to require higher confidence for sensitive operations
+    perCapability:
+      "wifi.set": 
+        auto_execute_min: 0.85  # Require 85% confidence for WiFi password changes
+        delta_min: 0.15         # Require larger gap between candidates
+      "firewall.set":
+        auto_execute_min: 0.88
+        delta_min: 0.18
+      # "net.reboot":
+      #   auto_execute_min: 0.90
+      #   delta_min: 0.20
 

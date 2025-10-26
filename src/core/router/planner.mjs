@@ -487,9 +487,16 @@ async function calculateLexiconMatch(text, adapterId, adapterConfig) {
  * Select adapter based on scored candidates and thresholds
  */
 function selectAdapter(scoredCandidates, capability, cfg) {
-  const thresholds = cfg.planner?.thresholds || {
+  const globalThresholds = cfg.planner?.thresholds || {
     auto_execute_min: 0.72,
     delta_min: 0.10
+  };
+  
+  // Merge per-capability overrides if present
+  const perCapThresholds = globalThresholds.perCapability?.[capability.id] || {};
+  const thresholds = {
+    auto_execute_min: perCapThresholds.auto_execute_min ?? globalThresholds.auto_execute_min,
+    delta_min: perCapThresholds.delta_min ?? globalThresholds.delta_min
   };
   
   if (scoredCandidates.length === 0) {
@@ -529,7 +536,8 @@ function selectAdapter(scoredCandidates, capability, cfg) {
       operation: top1.capability.operation,
       args: {},
       confidence: top1.confidence,
-      candidates: scoredCandidates
+      candidates: scoredCandidates,
+      _thresholdsUsed: thresholds  // For debugging/telemetry
     };
   }
   
