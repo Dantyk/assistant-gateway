@@ -34,143 +34,30 @@ auth:
     - id: "kid"
       members_from: ["global_notes.profile.${actor}.is_kid == true"]
 
-  policies:
-    domains:
-      my-smarthome:
-        allow_roles: ["admin","parent"]
-        deny_roles:  ["guest","kid"]
-      my-intranet:
-        allow_roles: ["admin","parent"]
-        deny_roles:  []
-      general:
-        allow_roles: ["admin","parent","guest","kid"]
-        deny_roles:  []
-    instances:
-      oh_home:
-        allow_roles: ["admin","parent"]
-      oh_cabin:
-        allow_roles: ["admin","parent"]
-      kidsweb:
-        allow_roles: ["admin","parent"]
-      standardweb:
-        allow_roles: ["admin","parent"]
-      global_notes:
-        allow_roles: ["admin","parent","guest","kid"]
-  enforcement: "pre_filter"
+# ============================================================================
+# REMOVED: Legacy domain-based policies (migrated to acl.roles below)
+# ============================================================================
+# Old structure (DEPRECATED):
+#   policies:
+#     domains:
+#       my-smarthome:
+#         allow_roles: ["admin","parent"]
+#     instances:
+#       oh_home:
+#         allow_roles: ["admin","parent"]
+#
+# New structure: See acl.roles section below for capability-based ACL
 
-domains_router:
-  router:
-    strategy: "hybrid"  # rules + kNN + LLM
-    scoring:
-      weights:
-        semantic_sim: 0.50
-        keyword_bm25: 0.15
-        prior_last_domain: 0.15
-        capability_match: 0.20
-      margin_delta: 0.06
-    llm:
-      temperature: 0
-      return_confidence: true
-
-  semantic:
-    enabled: true
-    provider: "local"
-    embedding_model: "Xenova/paraphrase-multilingual-MiniLM-L12-v2"
-    models_dir: "./models"
-    threshold:
-      keep_cache: 0.88
-      invalidate: 0.82
-      undecided_action: "cheap_diff"
-    auto_extract_from_domains: false
-
-  disambiguation:
-    enabled: true
-    ask_if_margin_below: 0.06
-    template: |
-      Vyzerá, že môže ísť o viac oblastí: {{candidates}}.
-      Mám to riešiť skôr ako **{{option_a}}** alebo **{{option_b}}**?
-
-  fallback_domain: "general"
-
-  learning:
-    enabled: true
-    actor_resolution:
-      order: ["header.X-User-ID","cookie.user_id","header.X-Device-ID","ip_hash"]
-    notes:
-      instance: "global_notes"
-      key: "profile.${actor}.last_domain"
-      ttl_days: 60
-    strategy: "ai_with_cache"
-    cache_invalidation:
-      semantic_mismatch: true
-      confidence_threshold: 0.84
-    recency_bias_hours: 24
-    feedback:
-      log_store:
-        file: "./var/routing_feedback.jsonl"
-      signals:
-        update_priors: true
-        update_prototypes: true
-        update_keyword_weights: true
-      privacy:
-        hash_terms: true
-      promotion_threshold:
-        min_samples: 20
-
-domains:
-  - name: "my-smarthome"
-    enabled: true
-    instructions:
-      file: "domains/my-smarthome.md"
-    signals:
-      keywords:
-        positive: ["svetlo","svetlá","žiarovka","roleta","žalúzia","scéna","kúrenie","termostat","izba","zigbee","z-wave","zásuvka","scény"]
-        negative: ["ssid","wifi","wan","dhcp","firewall","port","qos","kvóta","kidsweb","vpn"]
-      regex:
-        - '(zapni|vypni)\\s+(svetlo|svetl[oa])'
-        - '(zdvihni|spusť)\\s+(rolet[uay])'
-        - '(nastav|zníž|zvýš)\\s+(teplotu|termostat)'
-      capabilities:
-        allow: ["lights","scenes","blinds","switch","thermostat","presence","zigbee","zwave","camera_snapshot"]
-        deny:  ["wan","dhcp","firewall","port_forward","qos","quota","content_filter"]
-      disambiguation_hints:
-        - "Ak riešiš Wi‑Fi/heslo/DHCP, vyber **my-intranet**."
-        - "Ak ide o svetlá/scény/termostat, vyber **my-smarthome**."
-    instances: ["oh_home","oh_cabin"]
-    tool_prefixes: ["hab_","semantic_","get_","set_"]
-
-  - name: "my-intranet"
-    enabled: true
-    instructions:
-      file: "domains/my-intranet.md"
-    signals:
-      keywords:
-        positive: ["wifi","ssid","heslo","dhcp","wan","firewall","port","qos","kvóta","blokovanie","kidsweb","rodičovská","vpn","openwrt"]
-        negative: ["svetlo","žiarovka","roleta","scéna","termostat","zigbee","z-wave"]
-      regex:
-        - '(zmeň|nastav)\\s+(heslo|password)\\s+(na|pre)\\s+(wifi|ssid)'
-        - '(otvor|presmeruj)\\s+port'
-        - '(povoľ|zablokuj)\\s+zariadenie'
-      capabilities:
-        allow: ["ssid","wifi_password","dhcp","wan","firewall","port_forward","qos","quota","content_filter","device_block","vpn"]
-        deny:  ["lights","scenes","blinds","thermostat","zigbee","zwave"]
-      disambiguation_hints:
-        - "Ak ide o svetlá/roletu/termostat, vyber **my-smarthome**."
-        - "Ak ide o port‑forward/DHCP/heslo Wi‑Fi, vyber **my-intranet**."
-    instances: ["kidsweb","standardweb"]
-    tool_prefixes: ["net_","quota_","web_"]
-
-  - name: "general"
-    enabled: true
-    instructions:
-      file: "domains/general.md"
-    knowledge:
-      notes_instances: ["global_notes"]
-      hydrate:
-        mode: "selective"
-        top_k: 6
-        max_bytes: 65536
-        inject_into_prompt: true
+# ============================================================================
+# REMOVED: Legacy domain-based routing (migrated to profiles below)
+# ============================================================================
+# Old structure (DEPRECATED):
+#   domains:
+#     - name: "my-smarthome"
+#       signals: {...}
+#       instances: ["oh_home"]
+#
+# New structure: See profiles and adapters sections below
 
 instances:
   - id: "oh_home"
