@@ -70,8 +70,7 @@ export async function resolveProfileStack({ text, user, context }) {
       global: globalProfile || { id: 'global', prefer_tags: ['global'], prompt_fragments: [] }
     };
     
-    // Cache fallback result too
-    const cacheKey = `${user}:${text.substring(0, 50)}`;
+    // Cache fallback result too (reuse cacheKey from above)
     profileCache.set(cacheKey, fallbackStack);
     
     return fallbackStack;
@@ -96,8 +95,7 @@ export async function resolveProfileStack({ text, user, context }) {
     stack.global = stack.primary;
   }
   
-  // Cache the result
-  const cacheKey = `${user}:${text.substring(0, 50)}`;
+  // Cache the result (reuse cacheKey from top of function)
   profileCache.set(cacheKey, stack);
   
   return stack;
