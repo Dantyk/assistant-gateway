@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 
 import { expandEnvInObject } from '../loader.mjs';
+import { plan } from '../router/planner.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -68,6 +69,75 @@ function assertOpAllowed(instanceCfg, op) {
 }
 
 /**
+ * Execute a tool call by first consulting Planner (capability-based routing).
+ * Handles 4 action types: execute, forbidden, no_capability, disambiguate.
+ *
+ * @param {object} params
+ * @param {string} params.text - User input
+ * @param {string} params.plugin - Plugin type (openhab, openwrt, notes)
+ * @param {string} params.op - Operation name
+ * @param {object} params.args - Operation arguments
+ * @param {object} params.user - User object {id, role}
+ * @param {object} params.globalCfg - Global config
+ * @returns {Promise<object>} Execution result or error
+ */
+export async function dispatchViaPlan({ text, plugin, op, args: opArgs, user, globalCfg }) {
+  const planResult = await plan({ text, user, context: { plugin, op }, cfg: globalCfg });
+
+  switch (planResult.action) {
+    case 'execute': {
+      const { selectedAdapterId } = planResult;
+      return await dispatchToolCall({
+        plugin,
+        instance: selectedAdapterId,
+        op,
+        args: opArgs,
+      }, globalCfg);
+    }
+
+    case 'forbidden': {
+      const { requiredCapability, user: usr } = planResult;
+      return {
+        ok: false,
+        error: `Nemáš oprávnenie na túto akciu (${requiredCapability.id}). Rola: ${usr.role}`,
+        httpStatus: 403,
+      };
+    }
+
+    case 'no_capability': {
+      const { detectedCapability } = planResult;
+      const capId = detectedCapability?.id || 'neznáma';
+      return {
+        ok: false,
+        error: `Žiadny dostupný adaptér pre schopnosť: ${capId}`,
+        httpStatus: 404,
+      };
+    }
+
+    case 'disambiguate': {
+      const { topCandidates } = planResult;
+      const options = topCandidates.slice(0, 3).map(c => c.adapterId).join(', ');
+      return {
+        ok: false,
+        action: 'ask_user',
+        message: `Môže ísť o viac možností: ${options}. Ktorú si myslíš?`,
+        candidates: topCandidates,
+        httpStatus: 300,
+      };
+    }
+
+    default:
+      return {
+        ok: false,
+        error: `Neznáma akcia z planner: ${planResult.action}`,
+        httpStatus: 500,
+      };
+  }
+}
+
+/**
+ * Execute a tool call directly (without Planner).
+ * For backward compatibility or when instance is explicitly specified.
  * args: { plugin, instance, op, args }
  */
 export async function dispatchToolCall(args, globalCfg) {

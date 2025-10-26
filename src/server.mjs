@@ -10,11 +10,13 @@ import rateLimit from 'express-rate-limit';
 import OpenAI from 'openai';
 
 import { loadConfig } from './core/loader.mjs';
-import { initDispatcher, dispatchToolCall } from './core/exec/dispatcher.mjs';
+import { initDispatcher, dispatchToolCall, dispatchViaPlan } from './core/exec/dispatcher.mjs';
 import { pickDomains, saveDomainChoice } from './core/router/domain-router.mjs';
 import { pickInstancesForDomain } from './core/router/instance-router.mjs';
 import { buildPromptForDomain } from './core/prompt/prompt-builder.mjs';
 import { route as newRoute } from './router/route.mjs';
+import { plan } from './core/router/planner.mjs';
+import { saveLastProfile } from './core/router/profile-resolver.mjs';
 import { embeddingService } from './core/embedding/embedding-service.mjs';
 import { resolveUserRole } from './core/auth/role-resolver.mjs';
 import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
@@ -371,76 +373,163 @@ async function orchestrate(userInput, req) {
     }
   };
   
-  // Use new router
-  let routerResult;
+  // Use new Planner (capability-based routing)
+  let planResult;
+  let usePlanner = true;
+  
   try {
-    console.log('🔀 [ORCHESTRATE] Using new policy-aware router...');
-    routerResult = await newRoute(userInput, cfg, ctx);
-    console.log(`📂 [ORCHESTRATE] Router result:`, JSON.stringify(routerResult, null, 2));
+    console.log('🔀 [ORCHESTRATE] Using capability-based Planner...');
+    planResult = await plan({ text: userInput, user: actor, context: {}, cfg });
+    console.log(`📂 [ORCHESTRATE] Planner result:`, JSON.stringify(planResult, null, 2));
   } catch (error) {
-    console.error('[orchestrate] New router failed, falling back to old router:', error);
-    // Fallback to old router
-    let domains = await pickDomains(userInput, cfg, actor, notesPlugin);
-    console.log(`📂 [ORCHESTRATE] Picked domain(s) (fallback): ${domains ? domains.map(d => d.name).join(', ') : 'null'}`);
-    
-    if (domains === null) {
-      domains = [cfg.domains_router?.fallback_domain || 'general'];
+    console.error('[orchestrate] Planner failed, falling back to old router:', error);
+    usePlanner = false;
+  }
+  
+  // Handle Planner actions or fallback to old router
+  if (usePlanner && planResult) {
+    switch (planResult.action) {
+      case 'execute': {
+        const { selectedAdapterId, selectedProfile, capability } = planResult;
+        console.log(`✅ [ORCHESTRATE] Execute: adapter=${selectedAdapterId}, profile=${selectedProfile}, cap=${capability?.id}`);
+        
+        // Save profile choice for learning
+        if (selectedProfile && actor) {
+          await saveLastProfile(actor, selectedProfile, cfg, notesPlugin);
+        }
+        
+        // Map adapter to domain (temporary compatibility layer)
+        const adapterToDomain = {
+          'oh_home': 'my-smarthome',
+          'oh_cabin': 'my-smarthome',
+          'kidsweb': 'my-intranet',
+          'standardweb': 'my-intranet',
+          'global_notes': 'general',
+        };
+        const domain = adapterToDomain[selectedAdapterId] || 'general';
+        
+        const dcfg = (cfg.domains || []).find(x => x.name === domain);
+        const instances = [selectedAdapterId];
+        
+        const reply = await runOneDomain({ userInput, domainName: domain, instances });
+        console.log(`✅ [ORCHESTRATE] Final reply (${reply?.length || 0} chars)`);
+        return reply || '';
+      }
+      
+      case 'forbidden': {
+        const { requiredCapability, user: usr } = planResult;
+        console.log(`� [ORCHESTRATE] Forbidden: cap=${requiredCapability?.id}, role=${usr.role}`);
+        return `Nemáš oprávnenie na túto akciu (${requiredCapability?.id}). Tvoja rola: ${usr.role}`;
+      }
+      
+      case 'no_capability': {
+        const { detectedCapability } = planResult;
+        const capId = detectedCapability?.id || 'neznáma schopnosť';
+        console.log(`❌ [ORCHESTRATE] No capability: ${capId}`);
+        return `Žiadny dostupný adaptér pre požadovanú schopnosť: ${capId}`;
+      }
+      
+      case 'disambiguate': {
+        const { topCandidates } = planResult;
+        const options = topCandidates.slice(0, 3).map(c => c.adapterId).join(', ');
+        console.log(`❓ [ORCHESTRATE] Disambiguation: ${options}`);
+        
+        // For now, auto-select first option
+        const firstAdapter = topCandidates[0]?.adapterId;
+        if (firstAdapter) {
+          const adapterToDomain = {
+            'oh_home': 'my-smarthome',
+            'oh_cabin': 'my-smarthome',
+            'kidsweb': 'my-intranet',
+            'standardweb': 'my-intranet',
+            'global_notes': 'general',
+          };
+          const domain = adapterToDomain[firstAdapter] || 'general';
+          const instances = [firstAdapter];
+          
+          const reply = await runOneDomain({ userInput, domainName: domain, instances });
+          console.log(`✅ [ORCHESTRATE] Final reply (disamb auto-select, ${reply?.length || 0} chars)`);
+          return reply || '';
+        }
+        return `Môže ísť o viac možností: ${options}. Ktorú si myslíš?`;
+      }
+      
+      default:
+        console.warn(`[orchestrate] Unknown planner action: ${planResult.action}, falling back`);
+        usePlanner = false;
     }
-    if (!Array.isArray(domains)) {
-      domains = [domains].filter(Boolean);
+  }
+  
+  // FALLBACK: Use old router if Planner failed or returned unknown action
+  if (!usePlanner) {
+    console.log('🔄 [ORCHESTRATE] Fallback to old domain router...');
+    let routerResult;
+    try {
+      routerResult = await newRoute(userInput, cfg, ctx);
+      console.log(`📂 [ORCHESTRATE] Router result:`, JSON.stringify(routerResult, null, 2));
+    } catch (error) {
+      console.error('[orchestrate] New router failed, falling back to pickDomains:', error);
+      let domains = await pickDomains(userInput, cfg, actor, notesPlugin);
+      console.log(`📂 [ORCHESTRATE] Picked domain(s) (fallback): ${domains ? domains.map(d => d.name).join(', ') : 'null'}`);
+      
+      if (domains === null) {
+        domains = [cfg.domains_router?.fallback_domain || 'general'];
+      }
+      if (!Array.isArray(domains)) {
+        domains = [domains].filter(Boolean);
+      }
+      
+      routerResult = { domain: domains[0] || 'general', score: 0, reason: 'fallback' };
     }
     
-    routerResult = { domain: domains[0] || 'general', score: 0, reason: 'fallback' };
-  }
-  
-  // Handle disambiguation
-  if (routerResult?.action === 'ask_user') {
-    console.log('❓ [ORCHESTRATE] Disambiguation required');
-    // For now, use first option or fallback
-    const fallbackDomain = routerResult.options?.[0] || cfg.domains_router?.fallback_domain || 'general';
-    routerResult = { domain: fallbackDomain, score: 0, reason: 'disambiguation_auto_fallback' };
-  }
-  
-  // Save domain choice for learning
-  if (routerResult.domain && actor) {
-    await saveDomainChoice(actor, routerResult.domain, cfg, notesPlugin);
-  }
-  
-  // Ensure domains is always an array
-  const domains = [routerResult.domain].filter(Boolean);
-
-  const tasks = domains.map(async (dname) => {
-    const dcfg = (cfg.domains || []).find(x => x.name === dname);
-    if (!dcfg || dcfg.enabled === false) return null;
-
-    // Try to pick instances (may return null if AI needs to decide)
-    let instances = await pickInstancesForDomain(dcfg, cfg, userInput);
-    console.log(`🔍 [ORCHESTRATE] Domain "${dname}" → instances: ${instances ? instances.join(', ') : 'null (AI will decide)'}`);
-    
-    // If instance router returns null, use all instances in domain (AI will decide)
-    if (instances === null) {
-      instances = dcfg.instances || [];
+    // Handle disambiguation
+    if (routerResult?.action === 'ask_user') {
+      console.log('❓ [ORCHESTRATE] Disambiguation required');
+      const fallbackDomain = routerResult.options?.[0] || cfg.domains_router?.fallback_domain || 'general';
+      routerResult = { domain: fallbackDomain, score: 0, reason: 'disambiguation_auto_fallback' };
     }
     
-    const reply = await runOneDomain({ userInput, domainName: dname, instances });
-    return { domain: dname, reply };
-  });
+    // Save domain choice for learning
+    if (routerResult.domain && actor) {
+      await saveDomainChoice(actor, routerResult.domain, cfg, notesPlugin);
+    }
+    
+    // Ensure domains is always an array
+    const domains = [routerResult.domain].filter(Boolean);
 
-  const results = (await Promise.all(tasks)).filter(Boolean);
+    const tasks = domains.map(async (dname) => {
+      const dcfg = (cfg.domains || []).find(x => x.name === dname);
+      if (!dcfg || dcfg.enabled === false) return null;
 
-  console.log(`📊 [ORCHESTRATE] Results: ${results.length} domain(s) responded`);
-  
-  if (!results.length) return 'Nenašiel som vhodnú doménu na spracovanie požiadavky.';
-  if (results.length === 1) {
-    console.log(`✅ [ORCHESTRATE] Final reply (${results[0].reply?.length || 0} chars)`);
-    return results[0].reply || '';
+      // Try to pick instances (may return null if AI needs to decide)
+      let instances = await pickInstancesForDomain(dcfg, cfg, userInput);
+      console.log(`🔍 [ORCHESTRATE] Domain "${dname}" → instances: ${instances ? instances.join(', ') : 'null (AI will decide)'}`);
+      
+      // If instance router returns null, use all instances in domain (AI will decide)
+      if (instances === null) {
+        instances = dcfg.instances || [];
+      }
+      
+      const reply = await runOneDomain({ userInput, domainName: dname, instances });
+      return { domain: dname, reply };
+    });
+
+    const results = (await Promise.all(tasks)).filter(Boolean);
+
+    console.log(`📊 [ORCHESTRATE] Results: ${results.length} domain(s) responded`);
+    
+    if (!results.length) return 'Nenašiel som vhodnú doménu na spracovanie požiadavky.';
+    if (results.length === 1) {
+      console.log(`✅ [ORCHESTRATE] Final reply (${results[0].reply?.length || 0} chars)`);
+      return results[0].reply || '';
+    }
+
+    // ak odpovedá viac domén, prehľadne rozdeľ
+    console.log(`✅ [ORCHESTRATE] Final reply (multi-domain, ${results.length} parts)`);
+    return results
+      .map(r => `### ${r.domain}\n\n${r.reply || '_bez odpovede_'}`)
+      .join('\n\n');
   }
-
-  // ak odpovedá viac domén, prehľadne rozdeľ
-  console.log(`✅ [ORCHESTRATE] Final reply (multi-domain, ${results.length} parts)`);
-  return results
-    .map(r => `### ${r.domain}\n\n${r.reply || '_bez odpovede_'}`)
-    .join('\n\n');
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
