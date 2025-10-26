@@ -2,10 +2,19 @@
 /**
  * Router CLI (test/router-cli.mjs)
  * Usage:
- *   node test/router-cli.mjs --msg "zmeň heslo na wifi" [--role parent] [--actor lubo] [--json] [--semantic-url http://127.0.0.1:8090]
+ *   node test/router-cli.mjs --msg "zmeň heslo na wifi" [--role parent] [--actor lubo] [--json] [--use-planner]
+ *
+ * Options:
+ *   --msg "text"         Message to route
+ *   --role <role>        User role (admin/parent/kid/guest) [default: parent]
+ *   --actor <actor>      User ID [default: dev]
+ *   --json               Output JSON format
+ *   --use-planner        Use new planner instead of legacy domain-router
+ *   --semantic-url URL   (legacy) External semantic service URL
  *
  * Notes:
- * - Expects an existing router at: src/router/route.mjs (ESM).
+ * - NEW: Use --use-planner to test capability-based routing (planner.mjs)
+ * - LEGACY: Default uses domain-router (deprecated, will be removed)
  * - Does NOT modify repo state; purely a runner.
  * - Avoids external deps; minimal arg parsing.
  */
@@ -37,7 +46,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv);
 if (!args.msg && !args._?.length) {
   console.error(`Usage:
-  node test/router-cli.mjs --msg "zmeň heslo na wifi" [--role parent] [--actor lubo] [--json] [--semantic-url http://127.0.0.1:8090]
+  node test/router-cli.mjs --msg "text" [--role parent] [--actor lubo] [--json] [--use-planner]
   `);
   process.exit(1);
 }
@@ -46,9 +55,29 @@ const message = args.msg ?? args._.join(' ');
 const role    = args.role ?? 'parent';
 const actor   = args.actor ?? 'dev';
 const wantJson = !!args.json;
+const usePlanner = !!args['use-planner'];
 const semanticUrl = args['semantic-url'] || null;
 
-// ---------- build ctx passed to router ----------
+// ---------- NEW: Use planner (capability-based routing) ----------
+async function runWithPlanner(loadConfig, plan) {
+  const cfg = await loadConfig();
+  
+  const context = {
+    cfg,
+    role,
+    lastProfile: null  // Will be loaded from notes if available
+  };
+  
+  const result = await plan({
+    text: message,
+    user: actor,
+    context
+  });
+  
+  return result;
+}
+
+// ---------- LEGACY: build ctx passed to old domain-router ----------
 async function mkCtx() {
   // Load config for semantic settings
   let config;
@@ -127,12 +156,17 @@ async function mkCtx() {
 // ---------- dynamic import of router ----------
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const routerPath = resolve(__dirname, '..', 'src', 'router', 'route.mjs');
+const plannerPath = resolve(__dirname, '..', 'src', 'core', 'router', 'planner.mjs');
 const embeddingPath = resolve(__dirname, '..', 'src', 'core', 'embedding', 'embedding-service.mjs');
 const loaderPath = resolve(__dirname, '..', 'src', 'core', 'loader.mjs');
 
-let route, embeddingService, loadConfig;
+let route, plan, embeddingService, loadConfig;
 try {
-  ({ route } = await import(routerPath));
+  if (usePlanner) {
+    ({ plan } = await import(plannerPath));
+  } else {
+    ({ route } = await import(routerPath));
+  }
   ({ embeddingService } = await import(embeddingPath));
   ({ loadConfig } = await import(loaderPath));
 } catch (err) {
@@ -143,18 +177,53 @@ Original error:`, err.message || err);
 }
 
 // ---------- run ----------
-const ctx = await mkCtx();
 let result;
 try {
-  result = await route(message, ctx);
+  if (usePlanner) {
+    console.log('[INFO] Using NEW planner (capability-based routing)');
+    result = await runWithPlanner(loadConfig, plan);
+  } else {
+    console.log('[INFO] Using LEGACY domain-router (deprecated)');
+    const ctx = await mkCtx();
+    result = await route(message, ctx);
+  }
 } catch (e) {
-  console.error('[ERROR] route() threw:', e?.message || e);
+  console.error('[ERROR] routing threw:', e?.message || e);
   if (e?.stack) console.error(e.stack);
   process.exit(3);
 }
 
 // ---------- pretty print ----------
 function printHuman(r) {
+  // NEW planner format
+  if (r?.action) {
+    console.log(`Action: ${r.action}`);
+    
+    if (r.action === 'execute') {
+      console.log(`Selected adapter: ${r.selectedAdapterId || '(none)'}`);
+      console.log(`Capability: ${r.capabilityId || '(none)'}`);
+      console.log(`Confidence: ${r.confidence?.toFixed(3) || 'N/A'}`);
+      console.log(`Plugin: ${r.plugin || '(none)'}`);
+      console.log(`Operation: ${r.operation || '(none)'}`);
+    } else if (r.action === 'disambiguate') {
+      console.log(`Reason: ${r.reason || '(need user input)'}`);
+      if (r.candidates?.length > 0) {
+        console.log('Candidates:');
+        for (const c of r.candidates.slice(0, 5)) {
+          console.log(`  - ${c.adapterId}: score=${c.score?.toFixed(3)} ${c.blocked ? '[BLOCKED]' : ''}`);
+        }
+      }
+    } else if (r.action === 'forbidden') {
+      console.log(`Reason: ${r.reason || 'ACL denied'}`);
+      console.log(`Capability: ${r.capabilityId || '(none)'}`);
+    } else if (r.action === 'no_capability') {
+      console.log(`Reason: ${r.reason || 'No matching capability'}`);
+    }
+    
+    return;
+  }
+  
+  // LEGACY domain-router format
   if (r?.action === 'ask_user') {
     console.log('— Disambiguation required —');
     console.log(r.message || '(no message)');
