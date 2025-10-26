@@ -8,6 +8,92 @@ import { embeddingService } from '../../core/embedding/embedding-service.mjs';
 function abs(base, rel) { return path.resolve(base, rel); }
 function lc(s) { return String(s || '').toLowerCase(); }
 
+/**
+ * Base capabilities provided by OpenHAB plugin
+ * All openHAB adapters inherit these by default
+ */
+export const BASE_CAPABILITIES = [
+  {
+    id: 'lights.get',
+    description: 'Get light status',
+    examples: ['svetlo', 'svetlá', 'žiarovka', 'lamp', 'light', 'osvetlenie'],
+    operation: 'hab_get_item',
+    params: { required: ['item'] }
+  },
+  {
+    id: 'lights.set',
+    description: 'Control lights (on/off/dim)',
+    examples: ['zapni', 'vypni', 'stlm', 'rozsvieť', 'zhasni', 'turn on', 'turn off', 'dim'],
+    operation: 'hab_send_command',
+    params: { required: ['item', 'command'] }
+  },
+  {
+    id: 'scenes.get',
+    description: 'Get scene status',
+    examples: ['scéna', 'scene', 'mód', 'mode'],
+    operation: 'hab_get_item',
+    params: { required: ['item'] }
+  },
+  {
+    id: 'scenes.set',
+    description: 'Activate scene',
+    examples: ['aktivuj', 'spusti', 'activate', 'run scene'],
+    operation: 'hab_send_command',
+    params: { required: ['item', 'command'] }
+  },
+  {
+    id: 'climate.get',
+    description: 'Get temperature/climate status',
+    examples: ['teplota', 'temperature', 'termostat', 'klimatizácia', 'teplo', 'chlad'],
+    operation: 'hab_get_item',
+    params: { required: ['item'] }
+  },
+  {
+    id: 'climate.set',
+    description: 'Set temperature/climate',
+    examples: ['nastav teplotu', 'zmeň teplotu', 'set temperature', 'adjust thermostat'],
+    operation: 'hab_send_command',
+    params: { required: ['item', 'command'] }
+  },
+  {
+    id: 'blinds.get',
+    description: 'Get blinds/shutters position',
+    examples: ['roleta', 'žalúzia', 'blinds', 'shutters', 'okná'],
+    operation: 'hab_get_item',
+    params: { required: ['item'] }
+  },
+  {
+    id: 'blinds.set',
+    description: 'Control blinds (up/down/position)',
+    examples: ['zdvihni', 'spusť', 'otvor', 'zatvor', 'open', 'close', 'up', 'down'],
+    operation: 'hab_send_command',
+    params: { required: ['item', 'command'] }
+  }
+];
+
+/**
+ * Get effective capabilities for this adapter instance
+ * Applies disables and extras from adapter config
+ */
+export function getCapabilities(adapterConfig) {
+  let capabilities = [...BASE_CAPABILITIES];
+  
+  const capConfig = adapterConfig?.capabilities || {};
+  
+  // Apply disables
+  if (capConfig.disables && Array.isArray(capConfig.disables)) {
+    const disabled = new Set(capConfig.disables);
+    capabilities = capabilities.filter(cap => !disabled.has(cap.id));
+  }
+  
+  // Add extras
+  if (capConfig.extras && Array.isArray(capConfig.extras)) {
+    capabilities = capabilities.concat(capConfig.extras);
+  }
+  
+  return capabilities;
+}
+
 function getConn(cfg) {
   const base = cfg?.connection?.base_url;
   const token = cfg?.connection?.token || null;

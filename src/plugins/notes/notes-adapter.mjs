@@ -15,6 +15,86 @@ import {
 
 function now() { return Math.floor(Date.now()/1000); }
 
+/**
+ * Base capabilities provided by Notes plugin
+ * All notes adapters (memory, knowledge base) inherit these
+ */
+export const BASE_CAPABILITIES = [
+  {
+    id: 'note.get',
+    description: 'Get specific note by key',
+    examples: ['poznámka', 'note', 'načítaj', 'zobraz', 'show', 'get'],
+    operation: 'note_get',
+    params: { required: ['key'] }
+  },
+  {
+    id: 'note.set',
+    description: 'Save or update note',
+    examples: ['ulož', 'zapamätaj', 'save', 'remember', 'zaznamenaj', 'store'],
+    operation: 'note_set',
+    params: { required: ['key', 'value'] }
+  },
+  {
+    id: 'notes.list',
+    description: 'List all notes',
+    examples: ['zoznam', 'list', 'všetky poznámky', 'all notes', 'show notes'],
+    operation: 'notes_list',
+    params: { required: [] }
+  },
+  {
+    id: 'notes.search',
+    description: 'Search notes by key prefix',
+    examples: ['hľadaj', 'search', 'nájdi', 'find'],
+    operation: 'notes_search',
+    params: { required: ['prefix'] }
+  },
+  {
+    id: 'notes.semantic_search',
+    description: 'Semantic search in notes content',
+    examples: ['nájdi poznámky o', 'find notes about', 'search for', 'hľadaj v obsahu'],
+    operation: 'notes_semantic_search',
+    params: { required: ['query'] }
+  },
+  {
+    id: 'note.delete',
+    description: 'Delete note',
+    examples: ['vymaž', 'zmaž', 'delete', 'odstráň', 'remove'],
+    operation: 'note_delete',
+    params: { required: ['key'] }
+  },
+  {
+    id: 'vectors.reindex',
+    description: 'Reindex all notes for semantic search (admin only)',
+    examples: ['reindex', 'reindexuj', 'rebuild index'],
+    operation: 'vectors_reindex',
+    params: { required: [] },
+    tags: ['admin-only']
+  }
+];
+
+/**
+ * Get effective capabilities for this adapter instance
+ * Applies disables and extras from adapter config
+ */
+export function getCapabilities(adapterConfig) {
+  let capabilities = [...BASE_CAPABILITIES];
+  
+  const capConfig = adapterConfig?.capabilities || {};
+  
+  // Apply disables
+  if (capConfig.disables && Array.isArray(capConfig.disables)) {
+    const disabled = new Set(capConfig.disables);
+    capabilities = capabilities.filter(cap => !disabled.has(cap.id));
+  }
+  
+  // Add extras
+  if (capConfig.extras && Array.isArray(capConfig.extras)) {
+    capabilities = capabilities.concat(capConfig.extras);
+  }
+  
+  return capabilities;
+}
+
 function loadLexicon(instPath, instCfg) {
   const lxFile = instCfg?.lexicon?.file;
   if (!lxFile) return [];

@@ -10,6 +10,85 @@ import { embeddingService } from '../../core/embedding/embedding-service.mjs';
 
 const pexec = promisify(execFile);
 
+/**
+ * Base capabilities provided by OpenWrt plugin
+ * All OpenWrt adapters (routers, APs) inherit these by default
+ */
+export const BASE_CAPABILITIES = [
+  {
+    id: 'wifi.get',
+    description: 'Get WiFi configuration (SSID, password)',
+    examples: ['wifi', 'ssid', 'heslo', 'password', 'bezdrôtová sieť'],
+    operation: 'net_get_wifi',
+    params: { required: [] }
+  },
+  {
+    id: 'wifi.set',
+    description: 'Configure WiFi settings',
+    examples: ['zmeň heslo', 'nastav wifi', 'change password', 'set ssid'],
+    operation: 'net_set_wifi',
+    params: { required: ['ssid', 'password'] }
+  },
+  {
+    id: 'dhcp.get',
+    description: 'Get DHCP configuration and leases',
+    examples: ['dhcp', 'ip adresy', 'leases', 'pridelené ip'],
+    operation: 'net_get_dhcp',
+    params: { required: [] }
+  },
+  {
+    id: 'firewall.get',
+    description: 'Get firewall rules',
+    examples: ['firewall', 'pravidlá', 'rules', 'port forward'],
+    operation: 'net_get_firewall',
+    params: { required: [] }
+  },
+  {
+    id: 'devices.list',
+    description: 'List connected devices',
+    examples: ['zariadenia', 'devices', 'klienti', 'clients', 'pripojené', 'connected'],
+    operation: 'net_list_devices',
+    params: { required: [] }
+  },
+  {
+    id: 'device.block',
+    description: 'Block or unblock device/domain',
+    examples: ['zablokuj', 'odblokuj', 'block', 'unblock', 'zakáž prístup'],
+    operation: 'net_block_device',
+    params: { required: ['target', 'action'] }
+  },
+  {
+    id: 'quota.get',
+    description: 'Get bandwidth quota/usage',
+    examples: ['kvóta', 'quota', 'spotreba', 'usage', 'bandwidth'],
+    operation: 'net_get_quota',
+    params: { required: [] }
+  }
+];
+
+/**
+ * Get effective capabilities for this adapter instance
+ * Applies disables and extras from adapter config
+ */
+export function getCapabilities(adapterConfig) {
+  let capabilities = [...BASE_CAPABILITIES];
+  
+  const capConfig = adapterConfig?.capabilities || {};
+  
+  // Apply disables
+  if (capConfig.disables && Array.isArray(capConfig.disables)) {
+    const disabled = new Set(capConfig.disables);
+    capabilities = capabilities.filter(cap => !disabled.has(cap.id));
+  }
+  
+  // Add extras
+  if (capConfig.extras && Array.isArray(capConfig.extras)) {
+    capabilities = capabilities.concat(capConfig.extras);
+  }
+  
+  return capabilities;
+}
+
 function loadLexicon(instPath, instCfg) {
   const lxFile = instCfg?.lexicon?.file;
   if (!lxFile) return [];
