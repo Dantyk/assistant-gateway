@@ -184,7 +184,8 @@ class Gauge {
   }
 }
 
-// Define application metrics
+// Define application metrics (singleton registry)
+// This ensures the same metrics instance is used across all imports
 export const metrics = {
   // Request counters
   requests: new Counter(
@@ -221,6 +222,9 @@ export const metrics = {
     ['actor']
   )
 };
+
+// Export singleton registry for direct access
+export const registry = metrics;
 
 /**
  * Collect all metrics in Prometheus text format
