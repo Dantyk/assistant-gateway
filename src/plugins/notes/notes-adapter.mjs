@@ -300,8 +300,9 @@ export async function handle(ctx) {
   if (vectorConfig?.enabled) {
     const vectorDbPath = path.resolve(instancePath, 'vectors.db');
     const dimension = vectorConfig.dimension || 384;
-    vectorDb = initVectorStore(vectorDbPath, dimension);
-    console.log(`[notes-adapter] Vector store initialized: ${vectorDbPath} (dim=${dimension})`);
+    const modelName = instanceConfig?.semantic?.embedding_model || 'unknown';
+    vectorDb = initVectorStore(vectorDbPath, dimension, modelName);
+    console.log(`[notes-adapter] Vector store initialized: ${vectorDbPath} (model=${modelName}, dim=${dimension})`);
   }
 
   const ok  = (payload)=>({ ok:true, ...payload });

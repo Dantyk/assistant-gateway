@@ -9,7 +9,7 @@ import { embeddingService } from '../embedding/embedding-service.mjs';
 /**
  * Initialize vector store database with embeddings table
  */
-function initVectorStore(dbPath, dimension = 384) {
+function initVectorStore(dbPath, dimension = 384, modelName = 'unknown') {
   const db = new Database(dbPath);
   
   // Create embeddings table if not exists
@@ -23,6 +23,38 @@ function initVectorStore(dbPath, dimension = 384) {
       updated_at INTEGER NOT NULL
     )
   `).run();
+  
+  // === IDEMPOTENT MIGRATION: Add meta columns if missing ===
+  const tableInfo = db.prepare("PRAGMA table_info(embeddings)").all();
+  const columnNames = tableInfo.map(col => col.name);
+  
+  if (!columnNames.includes('model')) {
+    console.log('[vector-store] Migration: Adding column "model" to embeddings table');
+    db.prepare('ALTER TABLE embeddings ADD COLUMN model TEXT').run();
+    
+    // Set default value for existing rows
+    const defaultModel = modelName || 'unknown';
+    db.prepare('UPDATE embeddings SET model = ? WHERE model IS NULL').run(defaultModel);
+    console.log(`[vector-store] Migration: Set model="${defaultModel}" for ${db.changes} existing rows`);
+  }
+  
+  if (!columnNames.includes('dim')) {
+    console.log('[vector-store] Migration: Adding column "dim" to embeddings table');
+    db.prepare('ALTER TABLE embeddings ADD COLUMN dim INTEGER').run();
+    
+    // Set default value for existing rows
+    if (dimension) {
+      db.prepare('UPDATE embeddings SET dim = ? WHERE dim IS NULL').run(dimension);
+      console.log(`[vector-store] Migration: Set dim=${dimension} for ${db.changes} existing rows`);
+    }
+  }
+  
+  // Backfill created_at if NULL (legacy rows)
+  const now = Math.floor(Date.now() / 1000);
+  const backfilled = db.prepare('UPDATE embeddings SET created_at = ? WHERE created_at IS NULL').run(now);
+  if (backfilled.changes > 0) {
+    console.log(`[vector-store] Migration: Backfilled created_at for ${backfilled.changes} rows`);
+  }
   
   // Create index for faster lookups
   db.prepare(`
@@ -41,8 +73,8 @@ function initVectorStore(dbPath, dimension = 384) {
   // Store dimension and model info
   db.prepare(`
     INSERT OR REPLACE INTO vector_config (key, value) 
-    VALUES ('dimension', ?), ('initialized', datetime('now'))
-  `).run(String(dimension));
+    VALUES ('dimension', ?), ('model', ?), ('initialized', datetime('now'))
+  `).run(String(dimension), modelName);
   
   return db;
 }
@@ -79,18 +111,22 @@ async function upsertEmbedding(db, noteKey, text, semanticConfig) {
     
     const embeddingJson = JSON.stringify(embedding);
     const now = Math.floor(Date.now() / 1000);
+    const model = semanticConfig?.embedding_model || 'unknown';
+    const dim = embedding.length;
     
-    // Upsert embedding
+    // Upsert embedding with meta fields
     db.prepare(`
-      INSERT INTO embeddings (note_key, embedding_json, text, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO embeddings (note_key, embedding_json, text, model, dim, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(note_key) DO UPDATE SET
         embedding_json = excluded.embedding_json,
         text = excluded.text,
+        model = excluded.model,
+        dim = excluded.dim,
         updated_at = excluded.updated_at
-    `).run(noteKey, embeddingJson, text, now, now);
+    `).run(noteKey, embeddingJson, text, model, dim, now, now);
     
-    console.log(`[vector-store] Embedding updated for: ${noteKey}`);
+    console.log(`[vector-store] Embedding updated for: ${noteKey} (model=${model}, dim=${dim})`);
     return true;
   } catch (error) {
     console.error(`[vector-store] Error upserting embedding for ${noteKey}:`, error.message);
