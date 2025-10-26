@@ -2,19 +2,19 @@
 /**
  * Router CLI (test/router-cli.mjs)
  * Usage:
- *   node test/router-cli.mjs --msg "zmeň heslo na wifi" [--role parent] [--actor lubo] [--json] [--use-planner]
+ *   node test/router-cli.mjs --msg "zmeň heslo na wifi" [--role parent] [--actor lubo] [--json]
  *
  * Options:
  *   --msg "text"         Message to route
  *   --role <role>        User role (admin/parent/kid/guest) [default: parent]
  *   --actor <actor>      User ID [default: dev]
  *   --json               Output JSON format
- *   --use-planner        Use new planner instead of legacy domain-router
+ *   --use-legacy         Use legacy domain-router (deprecated, will be removed)
  *   --semantic-url URL   (legacy) External semantic service URL
  *
  * Notes:
- * - NEW: Use --use-planner to test capability-based routing (planner.mjs)
- * - LEGACY: Default uses domain-router (deprecated, will be removed)
+ * - DEFAULT: Uses capability-based routing (planner.mjs)
+ * - LEGACY: Use --use-legacy to test old domain-router (deprecated)
  * - Does NOT modify repo state; purely a runner.
  * - Avoids external deps; minimal arg parsing.
  */
@@ -46,7 +46,10 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv);
 if (!args.msg && !args._?.length) {
   console.error(`Usage:
-  node test/router-cli.mjs --msg "text" [--role parent] [--actor lubo] [--json] [--use-planner]
+  node test/router-cli.mjs --msg "text" [--role parent] [--actor lubo] [--json]
+  
+Options:
+  --use-legacy    Use legacy domain-router (deprecated)
   `);
   process.exit(1);
 }
@@ -55,7 +58,7 @@ const message = args.msg ?? args._.join(' ');
 const role    = args.role ?? 'parent';
 const actor   = args.actor ?? 'dev';
 const wantJson = !!args.json;
-const usePlanner = !!args['use-planner'];
+const useLegacy = !!args['use-legacy'];  // Flipped: legacy is now opt-in
 const semanticUrl = args['semantic-url'] || null;
 
 // ---------- NEW: Use planner (capability-based routing) ----------
@@ -162,10 +165,12 @@ const loaderPath = resolve(__dirname, '..', 'src', 'core', 'loader.mjs');
 
 let route, plan, embeddingService, loadConfig;
 try {
-  if (usePlanner) {
-    ({ plan } = await import(plannerPath));
-  } else {
+  if (useLegacy) {
+    // LEGACY: Use old domain-router (deprecated)
     ({ route } = await import(routerPath));
+  } else {
+    // DEFAULT: Use capability-based planner
+    ({ plan } = await import(plannerPath));
   }
   ({ embeddingService } = await import(embeddingPath));
   ({ loadConfig } = await import(loaderPath));
@@ -179,13 +184,15 @@ Original error:`, err.message || err);
 // ---------- run ----------
 let result;
 try {
-  if (usePlanner) {
-    console.log('[INFO] Using NEW planner (capability-based routing)');
-    result = await runWithPlanner(loadConfig, plan);
-  } else {
-    console.log('[INFO] Using LEGACY domain-router (deprecated)');
+  if (useLegacy) {
+    // LEGACY path
+    console.warn('[WARN] Using legacy domain-router. This will be removed soon. Use planner (default) instead.');
     const ctx = await mkCtx();
-    result = await route(message, ctx);
+    result = await route({ text: message }, ctx);
+  } else {
+    // DEFAULT: Use planner
+    console.log('[INFO] Using capability-based planner (default)');
+    result = await runWithPlanner(loadConfig, plan);
   }
 } catch (e) {
   console.error('[ERROR] routing threw:', e?.message || e);
