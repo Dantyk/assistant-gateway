@@ -68,12 +68,15 @@ Tento adresár obsahuje testy pre novú capability-based architektúru.
 
 **test/router-cli.mjs** (CLI tool + test runner)
 - CLI nástroj pre manuálne testovanie
-- Podporuje obe architektúry:
-  - `--use-planner`: Nová capability-based routing (planner.mjs)
-  - Default: Legacy domain-router (deprecated)
+- **DEFAULT**: Nová capability-based routing (planner.mjs)
+- `--use-legacy`: Legacy domain-router (deprecated)
 - Použitie:
   ```bash
-  node test/router-cli.mjs --use-planner --msg "zapni svetlo" --role admin
+  # Default: capability-based planner
+  node test/router-cli.mjs --msg "zapni svetlo" --role admin
+  
+  # Legacy (deprecated)
+  node test/router-cli.mjs --msg "zapni svetlo" --use-legacy
   ```
 
 ## Spustenie testov
@@ -93,17 +96,20 @@ node test/test-new-architecture.mjs
 
 ### Manuálne testovanie (CLI)
 ```bash
-# Nová architektúra (capability-based)
-node test/router-cli.mjs --use-planner --msg "zapni svetlo v obývačke" --role admin --actor lubo
+# Capability-based planner (DEFAULT)
+node test/router-cli.mjs --msg "zapni svetlo v obývačke" --role admin --actor lubo
 
 # Disambiguation test
-node test/router-cli.mjs --use-planner --msg "aká je teplota" --role admin
+node test/router-cli.mjs --msg "aká je teplota" --role admin
 
 # ACL test (kid denied)
-node test/router-cli.mjs --use-planner --msg "zmeň heslo na wifi" --role kid
+node test/router-cli.mjs --msg "zmeň heslo na wifi" --role kid
 
 # JSON output
-node test/router-cli.mjs --use-planner --msg "zoznam poznámok" --json
+node test/router-cli.mjs --msg "zoznam poznámok" --json
+
+# Legacy domain-router (deprecated)
+node test/router-cli.mjs --msg "zapni svetlo" --use-legacy
 ```
 
 ## Test coverage
@@ -124,15 +130,16 @@ node test/router-cli.mjs --use-planner --msg "zoznam poznámok" --json
 
 ### Profile Resolver (profile-resolver.mjs)
 - ✅ Profile stack [primary, global]
-- ✅ Last profile persistence
+- ✅ Last profile persistence (stored in notes)
 - ✅ Signal-based profile switching
 - ✅ Migration from last_domain to last_profile
 - ✅ Fallback behavior
 
 ### End-to-end flows
-- ✅ Execute action (smarthome + intranet)
-- ✅ Forbidden action (ACL denied)
-- ✅ Disambiguate action (multi-match)
+- ✅ Execute action (smarthome + intranet adapters)
+- ✅ Forbidden action (ACL denied by role)
+- ✅ Disambiguate action (multi-match scenario)
+- ✅ No_capability action (no matching capability)
 - ✅ Global notes routing
 
 ## Očakávané výsledky
@@ -149,13 +156,39 @@ Results: 7 passed, 0 failed (7 total)
 ```
 
 ### Integration testy
-Bash script by mal ukázať routing pre každý scenár:
+CLI tool by mal ukázať routing pre každý scenár:
 ```
-📋 TEST 1: Lights control → oh_home/oh_cabin execute
+📋 Example 1: Execute action
+Message: "zapni svetlo v obývačke"
+Role: admin  Actor: lubo
 Action: execute
 Selected adapter: oh_home
 Capability: lights.set
 Confidence: 0.856
+Plugin: openhab
+Operation: hab_send_command
+
+📋 Example 2: Disambiguate action
+Message: "aká je teplota"
+Role: admin  Actor: lubo
+Action: disambiguate
+Reason: Multiple adapters match with similar confidence
+Options:
+  - oh_home: Smart Home Control (85%)
+  - oh_cabin: Cabin Home Control (82%)
+
+📋 Example 3: Forbidden action
+Message: "zmeň heslo na wifi"
+Role: kid  Actor: danka
+Action: forbidden
+Capability: wifi.password
+Reason: Nemáš oprávnenie na túto akciu (wifi.password). Tvoja rola: kid
+
+📋 Example 4: No capability action
+Message: "spusti raketu na mesiac"
+Role: admin  Actor: lubo
+Action: no_capability
+Reason: Neviem určiť, čo máte na mysli. Skúste inú formuláciu.
 ```
 
 ## Poznámky
@@ -168,8 +201,30 @@ Confidence: 0.856
 
 ## Backward compatibility
 
-Router-cli.mjs podporuje obe architektúry:
-- `--use-planner`: Nová capability-based (odporúčané)
-- Default: Legacy domain-router (deprecated, pre porovnanie)
+Router-cli.mjs teraz používa **planner ako default**:
+- **Default**: Capability-based planner (odporúčané)
+- `--use-legacy`: Legacy domain-router (deprecated)
 
-Testy pokrývajú migráciu z domén na profily vrátane _legacy mappings.
+### Migrácia testov
+
+**OLD (domain-based):**
+```javascript
+const domain = result.domain;  // "my-smarthome", "my-intranet", "general"
+```
+
+**NEW (capability-based):**
+```javascript
+const action = result.action;              // "execute", "forbidden", "disambiguate", "no_capability"
+const adapterId = result.selectedAdapterId; // "oh_home", "kidsweb", "global_notes"
+const capability = result.capabilityId;     // "lights.set", "wifi.password", "note.get"
+const plugin = result.plugin;               // "openhab", "openwrt", "notes"
+const operation = result.operation;         // "hab_send_command", "ssh_exec", "note_get"
+```
+
+### Legacy testy
+
+Staré domain-based testy boli presunuté do `test/legacy/`:
+- `test/legacy/test-bm25.mjs` - BM25 keyword scoring (deprecated)
+- `test/legacy/README.md` - Dokumentácia legacy testov
+
+Všetky produkčné testy teraz používajú capability-based routing.
