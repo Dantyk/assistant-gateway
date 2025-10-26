@@ -15,7 +15,7 @@ import { pickDomains, saveDomainChoice } from './core/router/domain-router.mjs';
 import { pickInstancesForDomain } from './core/router/instance-router.mjs';
 import { buildPromptForDomain, buildPromptFromProfileStack, getPromptForPlan } from './core/prompt/prompt-builder.mjs';
 import { route as newRoute } from './router/route.mjs';
-import { plan } from './core/router/planner.mjs';
+import { plan, getAdapterLabel } from './core/router/planner.mjs';
 import { saveLastProfile } from './core/router/profile-resolver.mjs';
 import { embeddingService } from './core/embedding/embedding-service.mjs';
 import { resolveUserRole } from './core/auth/role-resolver.mjs';
@@ -453,12 +453,19 @@ async function orchestrate(userInput, req) {
       }
       
       case 'disambiguate': {
-        const { topCandidates } = planResult;
-        const options = topCandidates.slice(0, 3).map(c => c.adapterId).join(', ');
-        console.log(`❓ [ORCHESTRATE] Disambiguation: ${options}`);
+        const { options, reason } = planResult;
+        
+        // Build friendly message with labels
+        const optionLabels = options.slice(0, 3).map(opt => {
+          const label = opt.label || getAdapterLabel(opt.adapterId, cfg);
+          const confidence = Math.round(opt.confidence * 100);
+          return `${label} (${confidence}%)`;
+        }).join(', ');
+        
+        console.log(`❓ [ORCHESTRATE] Disambiguation: ${optionLabels}`);
         
         // For now, auto-select first option
-        const firstAdapter = topCandidates[0]?.adapterId;
+        const firstAdapter = options[0]?.adapterId;
         if (firstAdapter) {
           const adapterToDomain = {
             'oh_home': 'my-smarthome',
@@ -480,7 +487,9 @@ async function orchestrate(userInput, req) {
           console.log(`✅ [ORCHESTRATE] Final reply (disamb auto-select, ${reply?.length || 0} chars)`);
           return reply || '';
         }
-        return `Môže ísť o viac možností: ${options}. Ktorú si myslíš?`;
+        
+        // Use reason from planResult (includes labels) or build fallback message
+        return reason || `Môže ísť o viac možností: ${optionLabels}. Ktorú si myslíš?`;
       }
       
       default:

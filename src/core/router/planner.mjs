@@ -4,6 +4,17 @@
 import { embeddingService } from '../embedding/embedding-service.mjs';
 
 /**
+ * Get friendly label for adapter (fallback to ID if no label configured)
+ * @param {string} adapterId - Adapter ID
+ * @param {Object} cfg - Configuration object
+ * @returns {string} - Friendly label or adapter ID
+ */
+function getAdapterLabel(adapterId, cfg) {
+  const adapter = (cfg.adapters || []).find(a => a.id === adapterId);
+  return adapter?.label || adapterId;
+}
+
+/**
  * @typedef {Object} PlanResult
  * @property {"no_capability"|"forbidden"|"execute"|"disambiguate"} action
  * @property {string} [capabilityId] - Matched capability ID
@@ -520,13 +531,16 @@ function selectAdapter(scoredCandidates, capability, cfg) {
   }
   
   // Otherwise: disambiguate
+  const label1 = getAdapterLabel(top1.adapterId, cfg);
+  const label2 = getAdapterLabel(top2.adapterId, cfg);
+  
   return {
     action: 'disambiguate',
     capabilityId: capability.id,
-    reason: `Môže ísť o ${top1.adapterId} (${Math.round(top1.confidence * 100)}%) alebo ${top2.adapterId} (${Math.round(top2.confidence * 100)}%). Ktorý použiť?`,
+    reason: `Môže ísť o ${label1} (${Math.round(top1.confidence * 100)}%) alebo ${label2} (${Math.round(top2.confidence * 100)}%). Ktorý použiť?`,
     options: [
-      { adapterId: top1.adapterId, confidence: top1.confidence },
-      { adapterId: top2.adapterId, confidence: top2.confidence }
+      { adapterId: top1.adapterId, label: label1, confidence: top1.confidence },
+      { adapterId: top2.adapterId, label: label2, confidence: top2.confidence }
     ],
     candidates: scoredCandidates
   };
@@ -579,5 +593,6 @@ export {
   detectCapability,
   findCandidateAdapters,
   scoreCandidates,
-  selectAdapter
+  selectAdapter,
+  getAdapterLabel
 };

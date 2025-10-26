@@ -208,6 +208,7 @@ _legacy:
 # Each adapter provides specific capabilities
 adapters:
   - id: "oh_home"
+    label: "Domov"  # Friendly label for UI/disambiguation
     type: "openhab"
     path: "./instances/openhab/oh_home"
     tags: ["smarthome", "home", "main"]
@@ -217,6 +218,7 @@ adapters:
       extras: []     # Can add adapter-specific capabilities
   
   - id: "oh_cabin"
+    label: "Chata"  # Friendly label for UI/disambiguation
     type: "openhab"
     path: "./instances/openhab/oh_cabin"
     tags: ["smarthome", "cabin"]
@@ -226,6 +228,7 @@ adapters:
       extras: []
   
   - id: "kidsweb"
+    label: "Detská sieť"  # Friendly label for UI/disambiguation
     type: "openwrt"
     path: "./instances/openwrt/kidsweb"
     tags: ["intranet", "router", "kids", "main-network"]
@@ -235,6 +238,7 @@ adapters:
       extras: []
   
   - id: "standardweb"
+    label: "Štandardná sieť"  # Friendly label for UI/disambiguation
     type: "openwrt"
     path: "./instances/openwrt/standardweb"
     tags: ["intranet", "router", "standard"]
@@ -244,6 +248,7 @@ adapters:
       extras: []
   
   - id: "global_notes"
+    label: "Poznámky"  # Friendly label for UI/disambiguation
     type: "notes"
     path: "./instances/notes/global_notes"
     tags: ["notes", "global", "memory"]
