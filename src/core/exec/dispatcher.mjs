@@ -134,7 +134,8 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
       const optionsList = (options || []).slice(0, 3).map(opt => {
         const label = opt.label || opt.adapterId;
         const confidence = Math.round(opt.confidence * 100);
-        return `${label} (${confidence}%)`;
+        const tags = opt.tags && opt.tags.length > 0 ? ` [${opt.tags.join(', ')}]` : '';
+        return `${label}${tags} (${confidence}%)`;
       }).join(', ');
       
       return {

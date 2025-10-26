@@ -545,13 +545,36 @@ function selectAdapter(scoredCandidates, capability, cfg) {
   const label1 = getAdapterLabel(top1.adapterId, cfg);
   const label2 = getAdapterLabel(top2.adapterId, cfg);
   
+  // Get adapter metadata for hints
+  const adapter1 = cfg.adapters?.find(a => a.id === top1.adapterId);
+  const adapter2 = cfg.adapters?.find(a => a.id === top2.adapterId);
+  const tags1 = adapter1?.tags ? `[${adapter1.tags.join(', ')}]` : '';
+  const tags2 = adapter2?.tags ? `[${adapter2.tags.join(', ')}]` : '';
+  
+  // Build richer disambiguation message
+  const option1Text = `${label1} ${tags1} - ${Math.round(top1.confidence * 100)}% zhoda`;
+  const option2Text = `${label2} ${tags2} - ${Math.round(top2.confidence * 100)}% zhoda`;
+  const reasonText = `Môže ísť o viac možností:\n  • ${option1Text}\n  • ${option2Text}\nKtorú zvoliť?`;
+  
   return {
     action: 'disambiguate',
     capabilityId: capability.id,
-    reason: `Môže ísť o ${label1} (${Math.round(top1.confidence * 100)}%) alebo ${label2} (${Math.round(top2.confidence * 100)}%). Ktorý použiť?`,
+    reason: reasonText,
     options: [
-      { adapterId: top1.adapterId, label: label1, confidence: top1.confidence },
-      { adapterId: top2.adapterId, label: label2, confidence: top2.confidence }
+      { 
+        adapterId: top1.adapterId, 
+        label: label1, 
+        confidence: top1.confidence,
+        tags: adapter1?.tags || [],
+        type: adapter1?.type || ''
+      },
+      { 
+        adapterId: top2.adapterId, 
+        label: label2, 
+        confidence: top2.confidence,
+        tags: adapter2?.tags || [],
+        type: adapter2?.type || ''
+      }
     ],
     candidates: scoredCandidates
   };
