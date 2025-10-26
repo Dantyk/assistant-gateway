@@ -74,54 +74,73 @@ function assertOpAllowed(instanceCfg, op) {
  *
  * @param {object} params
  * @param {string} params.text - User input
- * @param {string} params.plugin - Plugin type (openhab, openwrt, notes)
- * @param {string} params.op - Operation name
- * @param {object} params.args - Operation arguments
- * @param {object} params.user - User object {id, role}
+ * @param {string} params.user - User ID/actor
+ * @param {string} [params.role] - User role (optional, will be resolved if not provided)
  * @param {object} params.globalCfg - Global config
  * @returns {Promise<object>} Execution result or error
  */
-export async function dispatchViaPlan({ text, plugin, op, args: opArgs, user, globalCfg }) {
-  const planResult = await plan({ text, user, context: { plugin, op }, cfg: globalCfg });
+export async function dispatchViaPlan({ text, user, role, globalCfg }) {
+  const planResult = await plan({ 
+    text, 
+    user, 
+    context: { cfg: globalCfg, role } 
+  });
 
   switch (planResult.action) {
     case 'execute': {
-      const { selectedAdapterId } = planResult;
+      const { selectedAdapterId, plugin, operation, args } = planResult;
+      
+      // Null checks
+      if (!plugin || !operation) {
+        return {
+          ok: false,
+          error: 'Planner returned execute action but missing plugin or operation',
+          httpStatus: 500,
+        };
+      }
+      
       return await dispatchToolCall({
         plugin,
         instance: selectedAdapterId,
-        op,
-        args: opArgs,
+        op: operation,
+        args: args || {},
       }, globalCfg);
     }
 
     case 'forbidden': {
-      const { requiredCapability, user: usr } = planResult;
+      const { capabilityId } = planResult;
+      const userRole = planResult.user?.role || role || 'unknown';
       return {
         ok: false,
-        error: `Nemáš oprávnenie na túto akciu (${requiredCapability.id}). Rola: ${usr.role}`,
+        error: `Nemáš oprávnenie na túto akciu (${capabilityId || 'unknown capability'}). Tvoja rola: ${userRole}`,
         httpStatus: 403,
       };
     }
 
     case 'no_capability': {
-      const { detectedCapability } = planResult;
-      const capId = detectedCapability?.id || 'neznáma';
+      const { capabilityId } = planResult;
       return {
         ok: false,
-        error: `Žiadny dostupný adaptér pre schopnosť: ${capId}`,
+        error: capabilityId 
+          ? `Žiadny dostupný adaptér pre schopnosť: ${capabilityId}`
+          : 'Neviem určiť, čo máte na mysli. Skúste inú formuláciu.',
         httpStatus: 404,
       };
     }
 
     case 'disambiguate': {
-      const { topCandidates } = planResult;
-      const options = topCandidates.slice(0, 3).map(c => c.adapterId).join(', ');
+      const { options } = planResult;
+      const optionsList = (options || []).slice(0, 3).map(opt => {
+        const label = opt.label || opt.adapterId;
+        const confidence = Math.round(opt.confidence * 100);
+        return `${label} (${confidence}%)`;
+      }).join(', ');
+      
       return {
         ok: false,
         action: 'ask_user',
-        message: `Môže ísť o viac možností: ${options}. Ktorú si myslíš?`,
-        candidates: topCandidates,
+        message: planResult.reason || `Môže ísť o viac možností: ${optionsList}. Ktorú si myslíš?`,
+        options: options,
         httpStatus: 300,
       };
     }
