@@ -22,6 +22,7 @@ import { resolveUserRole } from './core/auth/role-resolver.mjs';
 import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
 import { redactUserInput } from './core/telemetry/redact.mjs';
 import { RateLimiter, rateLimitMiddleware } from './core/http/rate-limit.mjs';
+import { healthCheck as vectorHealthCheck } from './core/vector/vector-store.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -691,7 +692,30 @@ app.get(['/api/whoami', '/assistant/api/whoami'], async (req, res) => {
   }
 });
 
-app.get('/healthz', (_req, res) => res.json({ ok: true, ts: Date.now(), mode: 'chat-completions' }));
+app.get('/healthz', (_req, res) => {
+  const health = {
+    ok: true,
+    timestamp: Date.now(),
+    mode: 'chat-completions',
+    vector_db: { ok: false, error: 'Not checked' }
+  };
+  
+  try {
+    // Check vector DB health if notes plugin is initialized
+    const notesReg = global.REGISTRY?.['global_notes'];
+    if (notesReg?.adapter?.vectorDb) {
+      health.vector_db = vectorHealthCheck(notesReg.adapter.vectorDb);
+    }
+  } catch (err) {
+    health.vector_db = { ok: false, error: String(err.message || err) };
+  }
+  
+  // Overall health is OK only if all subsystems are OK
+  health.ok = health.vector_db.ok;
+  
+  const status = health.ok ? 200 : 503;
+  return res.status(status).json(health);
+});
 app.get('/', (_req, res) => res.redirect('/assistant/'));
 
 // ───────────────────────────────────────────────────────────────────────────────

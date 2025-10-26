@@ -12,6 +12,14 @@ import { embeddingService } from '../embedding/embedding-service.mjs';
 function initVectorStore(dbPath, dimension = 384, modelName = 'unknown') {
   const db = new Database(dbPath);
   
+  // Set performance pragmas for production
+  db.pragma('journal_mode = WAL');      // Write-Ahead Logging for better concurrency
+  db.pragma('synchronous = NORMAL');    // Balance safety vs performance (safe on modern FS)
+  db.pragma('cache_size = -64000');     // 64MB cache
+  db.pragma('temp_store = MEMORY');     // Use memory for temp tables
+  
+  console.log('[vector-store] SQLite pragmas applied: WAL mode, synchronous=NORMAL');
+  
   // Create embeddings table if not exists
   db.prepare(`
     CREATE TABLE IF NOT EXISTS embeddings (
@@ -237,6 +245,48 @@ function getVectorStats(db) {
   };
 }
 
+/**
+ * Health check for vector store database
+ * @param {Database} db - SQLite database instance
+ * @returns {object} { ok: boolean, error?: string, stats?: object }
+ */
+function healthCheck(db) {
+  try {
+    // Check database connectivity
+    const result = db.prepare('SELECT 1 as ok').get();
+    if (result?.ok !== 1) {
+      return { ok: false, error: 'Database query failed' };
+    }
+    
+    // Check table exists
+    const tableCheck = db.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='embeddings'"
+    ).get();
+    if (!tableCheck) {
+      return { ok: false, error: 'Embeddings table not found' };
+    }
+    
+    // Get basic stats
+    const stats = getVectorStats(db);
+    
+    // Check WAL mode
+    const walMode = db.pragma('journal_mode', { simple: true });
+    
+    return {
+      ok: true,
+      stats,
+      journal_mode: walMode,
+      timestamp: Date.now()
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: String(err.message || err),
+      timestamp: Date.now()
+    };
+  }
+}
+
 export {
   initVectorStore,
   upsertEmbedding,
@@ -244,5 +294,6 @@ export {
   vectorSearch,
   reindexAllNotes,
   getVectorStats,
+  healthCheck,
   cosineSimilarity
 };
