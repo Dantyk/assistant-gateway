@@ -114,7 +114,7 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
           message: `Táto akcia je riziková (${capabilityId}). Naozaj to chceš urobiť? Odpoveď "áno, potvrdzujem" pre pokračovanie.`,
           capabilityId,
           adapterId: selectedAdapterId,
-          httpStatus: 400,
+          httpStatus: 412,  // 412 Precondition Failed - requires confirmation
         };
       }
       
