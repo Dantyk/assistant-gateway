@@ -13,7 +13,7 @@ import { loadConfig } from './core/loader.mjs';
 import { initDispatcher, dispatchToolCall, dispatchViaPlan } from './core/exec/dispatcher.mjs';
 import { pickDomains, saveDomainChoice } from './core/router/domain-router.mjs';
 import { pickInstancesForDomain } from './core/router/instance-router.mjs';
-import { buildPromptForDomain } from './core/prompt/prompt-builder.mjs';
+import { buildPromptForDomain, buildPromptFromProfileStack, getPromptForPlan } from './core/prompt/prompt-builder.mjs';
 import { route as newRoute } from './router/route.mjs';
 import { plan } from './core/router/planner.mjs';
 import { saveLastProfile } from './core/router/profile-resolver.mjs';
@@ -163,8 +163,9 @@ function buildCallToolDef() {
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Chat pre 1 doménu (podľa vybraných inštancií) – nástroj: call_tool
+// Supports both old (domainName) and new (profileStack) routing
 // ───────────────────────────────────────────────────────────────────────────────
-async function runOneDomain({ userInput, domainName, instances }) {
+async function runOneDomain({ userInput, domainName, instances, profileStack }) {
   // Get domain config to register ALL available instances for this domain
   const dcfg = (cfg.domains || []).find(x => x.name === domainName);
   const domainInstances = dcfg?.instances || [];
@@ -175,8 +176,14 @@ async function runOneDomain({ userInput, domainName, instances }) {
   // Registruj všetky inštancie pre doménu + global_notes
   await initDispatcher(cfg, { onlyInstances: instancesToRegister });
 
-  // System prompt: doménové + inštančné inštrukcie (pre vybrané inštancie)
-  const system = buildPromptForDomain(cfg, domainName, instances);
+  // System prompt: NEW (profileStack) or OLD (domainName)
+  let system;
+  if (profileStack) {
+    system = buildPromptFromProfileStack(cfg, profileStack, instances);
+  } else {
+    // Fallback to old domain-based prompt (deprecated)
+    system = buildPromptForDomain(cfg, domainName, instances);
+  }
 
   const messages = [
     { role: 'system', content: system },
@@ -411,7 +418,13 @@ async function orchestrate(userInput, req) {
         const dcfg = (cfg.domains || []).find(x => x.name === domain);
         const instances = [selectedAdapterId];
         
-        const reply = await runOneDomain({ userInput, domainName: domain, instances });
+        // Use profileStack from planResult
+        const reply = await runOneDomain({ 
+          userInput, 
+          domainName: domain, 
+          instances, 
+          profileStack: planResult.profileStack 
+        });
         console.log(`✅ [ORCHESTRATE] Final reply (${reply?.length || 0} chars)`);
         return reply || '';
       }
@@ -447,7 +460,13 @@ async function orchestrate(userInput, req) {
           const domain = adapterToDomain[firstAdapter] || 'general';
           const instances = [firstAdapter];
           
-          const reply = await runOneDomain({ userInput, domainName: domain, instances });
+          // Use profileStack from planResult
+          const reply = await runOneDomain({ 
+            userInput, 
+            domainName: domain, 
+            instances, 
+            profileStack: planResult.profileStack 
+          });
           console.log(`✅ [ORCHESTRATE] Final reply (disamb auto-select, ${reply?.length || 0} chars)`);
           return reply || '';
         }
