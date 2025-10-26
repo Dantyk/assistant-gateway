@@ -89,7 +89,7 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
 
   switch (planResult.action) {
     case 'execute': {
-      const { selectedAdapterId, plugin, operation, args } = planResult;
+      const { selectedAdapterId, plugin, operation, args, capabilityId } = planResult;
       
       // Null checks
       if (!plugin || !operation) {
@@ -97,6 +97,24 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
           ok: false,
           error: 'Planner returned execute action but missing plugin or operation',
           httpStatus: 500,
+        };
+      }
+      
+      // Confirmation gate: check if this capability requires explicit confirmation
+      const confirmationCfg = globalCfg.planner?.confirmation;
+      const requiresConfirmation = confirmationCfg?.enabled && 
+        Array.isArray(confirmationCfg.requiredFor) &&
+        confirmationCfg.requiredFor.includes(capabilityId);
+      
+      if (requiresConfirmation && !args?.confirm) {
+        console.log(`⚠️  [CONFIRMATION] Risky operation "${capabilityId}" requires confirmation`);
+        return {
+          ok: false,
+          action: 'ask_confirmation',
+          message: `Táto akcia je riziková (${capabilityId}). Naozaj to chceš urobiť? Odpoveď "áno, potvrdzujem" pre pokračovanie.`,
+          capabilityId,
+          adapterId: selectedAdapterId,
+          httpStatus: 400,
         };
       }
       

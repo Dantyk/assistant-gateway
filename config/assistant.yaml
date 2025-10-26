@@ -249,6 +249,15 @@ planner:
       # "net.reboot":
       #   auto_execute_min: 0.90
       #   delta_min: 0.20
+  
+  # Confirmation gate for risky operations
+  confirmation:
+    enabled: true
+    requiredFor:
+      - "firewall.set"      # Changing firewall rules
+      - "net.reboot"        # Rebooting network device
+      - "wifi.set"          # Changing WiFi password
+      # Add more risky capability IDs as needed
 
 # Rate limiting (per-actor token bucket)
 rate_limit:
