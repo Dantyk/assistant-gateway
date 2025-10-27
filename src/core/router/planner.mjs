@@ -9,6 +9,36 @@ import { classifyIntent } from './llm-intent.mjs';
 import { buildCapabilityCatalogue } from '../capabilities/registry.mjs';
 
 /**
+ * Check if a capability matches safe capability patterns
+ * Supports wildcards like "notes.*", "*.get", "*.list"
+ * 
+ * @param {string} capabilityId - Capability ID to check
+ * @param {Array<string>} safePatterns - Safe capability patterns from config
+ * @returns {boolean} - True if capability matches any safe pattern
+ */
+function isSafeCapability(capabilityId, safePatterns = []) {
+  if (!capabilityId || !Array.isArray(safePatterns)) return false;
+  
+  return safePatterns.some(pattern => {
+    if (pattern === capabilityId) {
+      // Exact match
+      return true;
+    }
+    
+    if (pattern.includes('*')) {
+      // Wildcard pattern matching
+      const regexPattern = pattern
+        .replace(/\./g, '\\.')  // Escape dots
+        .replace(/\*/g, '.*');   // Convert * to .*
+      const regex = new RegExp(`^${regexPattern}$`);
+      return regex.test(capabilityId);
+    }
+    
+    return false;
+  });
+}
+
+/**
  * Get friendly label for adapter (fallback to ID if no label configured)
  * @param {string} adapterId - Adapter ID
  * @param {Object} cfg - Configuration object
@@ -710,6 +740,8 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
   const scored = [];
   const llmConfig = cfg.planner?.llm || {};
   const highConfidenceThreshold = llmConfig.high_confidence_threshold || 0.70;
+  const minLlmConfidence = llmConfig.min_llm_confidence || 0.30;
+  const safeCapabilities = llmConfig.safe_capabilities || [];
   
   for (const candidate of candidates) {
     let llmScore = 0;
@@ -720,6 +752,28 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
     // 1. LLM confidence (if candidate came from LLM)
     if (candidate.llmConfidence !== undefined) {
       llmScore = candidate.llmConfidence;
+    }
+    
+    const capId = candidate.capabilityId || candidate.capability?.id || '';
+    const isSafe = isSafeCapability(capId, safeCapabilities);
+    
+    // For safe capabilities with high LLM confidence, we can skip other checks
+    if (isSafe && llmScore >= minLlmConfidence) {
+      // Trust LLM completely for safe read operations
+      // Use LLM confidence directly as final score
+      scored.push({
+        ...candidate,
+        confidence: llmScore,
+        scores: {
+          llm: llmScore,
+          semantic: 0,
+          keyword: 0,
+          tags: 0
+        },
+        highConfidenceLLM: llmScore >= highConfidenceThreshold,
+        safeCapability: true
+      });
+      continue; // Skip other scoring for safe capabilities
     }
     
     // 2. Semantic similarity (lightweight check)
@@ -736,7 +790,6 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
     
     // 3. Keyword matching (simple)
     const textLower = text.toLowerCase();
-    const capId = candidate.capabilityId || candidate.capability?.id || '';
     const capParts = capId.split('.');
     keywordScore = capParts.some(part => textLower.includes(part)) ? 0.7 : 0.1;
     
@@ -780,7 +833,8 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
         keyword: keywordScore,
         tags: tagScore
       },
-      highConfidenceLLM: llmScore >= highConfidenceThreshold
+      highConfidenceLLM: llmScore >= highConfidenceThreshold,
+      safeCapability: isSafe
     });
   }
   

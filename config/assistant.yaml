@@ -234,10 +234,19 @@ planner:
     temperature: 0.1
     max_tokens: 256
     max_capabilities: 40
-    min_llm_confidence: 0.30      # Filter out very weak LLM proposals
+    min_llm_confidence: 0.60      # Filter out weak LLM proposals (raised to 0.60)
     high_confidence_threshold: 0.70  # Trust LLM at this confidence even with weak keywords
     prefer_profile_tags: true      # Prioritize capabilities matching profile tags
     only_acl_allowed: true         # Send only ACL-allowed capabilities to model (privacy & precision)
+    
+    # Safe/benign capabilities that can execute on high LLM confidence alone
+    # (no keyword/semantic required if LLM >= min_llm_confidence)
+    safe_capabilities:
+      - "notes.*"          # Notes queries are read-only
+      - "climate.get"      # Temperature readings are safe
+      - "lights.get"       # Light status queries are safe
+      - "*.get"            # All read operations are generally safe
+      - "*.list"           # All list operations are generally safe
   
   weights:
     semantic: 0.50    # Semantic similarity (embeddings)
