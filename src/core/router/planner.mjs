@@ -3,6 +3,10 @@
 
 import { embeddingService } from '../embedding/embedding-service.mjs';
 import { redactUserInput } from '../telemetry/redact.mjs';
+import { logger } from '../telemetry/logger.mjs';
+import { metrics } from '../telemetry/metrics.mjs';
+import { classifyIntent } from './llm-intent.mjs';
+import { buildCapabilityCatalogue } from '../capabilities/registry.mjs';
 
 /**
  * Get friendly label for adapter (fallback to ID if no label configured)
@@ -29,7 +33,7 @@ function getAdapterLabel(adapterId, cfg) {
  */
 
 /**
- * Main planning function: Intent → Capability → Adapter selection
+ * Main planning function: LLM Intent → ACL → Scoring → Selection
  * @param {Object} params
  * @param {string} params.text - User input text
  * @param {string} [params.intent] - Pre-detected intent (optional)
@@ -42,59 +46,188 @@ async function plan({ text, intent, user, context }) {
   const role = context.role || 'guest';
   const startTime = Date.now();
   
-  // Step 1: Intent → Capability mapping
-  const capability = await detectCapability(text, intent, cfg);
-  if (!capability) {
-    const result = {
-      action: 'no_capability',
-      reason: 'Neviem určiť, čo máte na mysli. Skúste inú formuláciu.'
-    };
-    logPlannerDecision({ actor: user, role, result, duration: Date.now() - startTime, cfg, userInput: text });
-    return result;
-  }
-
-  // Step 2: Resolve profile stack
+  // Step 1: Resolve profile stack (needed for LLM catalogue filtering)
   const profileStack = await resolveProfileStack({ text, user, context });
 
-  // Step 3: Find candidate adapters providing this capability
-  const candidates = await findCandidateAdapters(capability, profileStack, cfg);
+  // Step 2: LLM Intent Classification (if enabled)
+  const llmConfig = cfg.planner?.llm || {};
+  const llmEnabled = llmConfig.enabled !== false;
+  let llmResult = null;
+  let llmUsedInDecision = false;
   
+  if (llmEnabled) {
+    // Build capability registry for LLM (this would normally come from adapters)
+    // For now, we'll build it from adapters in config
+    const registry = buildRegistryFromAdapters(cfg);
+    
+    // Filter registry for LLM using buildCapabilityCatalogue
+    const { capabilities } = buildCapabilityCatalogue({ 
+      registry, 
+      profileStack, 
+      role, 
+      cfg 
+    });
+    
+    llmResult = await classifyIntent({
+      input: text,
+      actor: user,
+      role,
+      profileStack,
+      registry: capabilities,
+      cfg
+    });
+    
+    // Handle smalltalk
+    if (llmResult.smalltalk?.type) {
+      const smalltalkMessages = {
+        greet: 'Ahoj! Ako ti môžem pomôcť? Napr.: „zoznam poznámok", „zapni svetlo v obývačke", „zmeň heslo na Wi-Fi"',
+        thanks: 'Niet za čo! Rád som pomohol.',
+        goodbye: 'Dovidenia! Maj sa pekne.'
+      };
+      
+      const result = {
+        action: 'answer',
+        message: smalltalkMessages[llmResult.smalltalk.type] || 'Ahoj!',
+        smalltalk: llmResult.smalltalk
+      };
+      
+      logPlannerDecision({ 
+        actor: user, 
+        role, 
+        result, 
+        duration: Date.now() - startTime, 
+        cfg, 
+        userInput: text,
+        llmIntents: [],
+        usedInDecision: false
+      });
+      
+      return result;
+    }
+    
+    // Handle clarify from LLM
+    if (llmResult.clarify) {
+      const result = {
+        action: 'clarify',
+        message: llmResult.clarify.question,
+        suggestions: llmResult.clarify.options?.map(opt => ({ text: opt })) || []
+      };
+      
+      logPlannerDecision({ 
+        actor: user, 
+        role, 
+        result, 
+        duration: Date.now() - startTime, 
+        cfg, 
+        userInput: text,
+        llmIntents: [],
+        usedInDecision: false
+      });
+      
+      return result;
+    }
+  }
+
+  // Step 3: Build candidates from LLM intents OR fallback to keyword detection
+  let candidates = [];
+  
+  if (llmEnabled && llmResult && llmResult.intents.length > 0) {
+    // Use LLM intents
+    const minConfidence = llmConfig.min_llm_confidence || 0.30;
+    const filteredIntents = llmResult.intents.filter(i => i.confidence >= minConfidence);
+    
+    candidates = await buildCandidatesFromLLMIntents(filteredIntents, profileStack, cfg);
+    llmUsedInDecision = candidates.length > 0;
+    
+    // Track LLM usage
+    metrics.plannerLlmUsed.inc({ used: llmUsedInDecision.toString() });
+  }
+  
+  // Fallback to keyword detection if LLM found nothing
   if (candidates.length === 0) {
-    const result = {
-      action: 'no_capability',
-      capabilityId: capability.id,
-      reason: `Nemám prístup k funkcii "${capability.id}". Žiadny adapter túto schopnosť neposkytuje.`
-    };
-    logPlannerDecision({ actor: user, role, capabilityId: capability.id, result, candidates: [], duration: Date.now() - startTime, cfg, userInput: text });
-    return result;
+    const capability = await detectCapability(text, intent, cfg);
+    if (!capability) {
+      const result = {
+        action: 'clarify',
+        message: 'S čím chceš pomôcť? Napr.: „zoznam poznámok", „zapni svetlo v obývačke", „zmeň heslo na Wi-Fi"',
+        suggestions: [
+          { text: 'zoznam poznámok', capabilityId: 'notes.list' },
+          { text: 'aká je teplota v obývačke', capabilityId: 'climate.get' },
+          { text: 'zmeň heslo na Wi-Fi', capabilityId: 'wifi.set' }
+        ]
+      };
+      logPlannerDecision({ 
+        actor: user, 
+        role, 
+        result, 
+        duration: Date.now() - startTime, 
+        cfg, 
+        userInput: text,
+        llmIntents: llmResult?.intents.map(i => ({ capabilityId: i.capabilityId, confidence: i.confidence })) || [],
+        usedInDecision: false
+      });
+      return result;
+    }
+    
+    candidates = await findCandidateAdapters(capability, profileStack, cfg);
+    
+    if (candidates.length === 0) {
+      const result = {
+        action: 'clarify',
+        capabilityId: capability.id,
+        message: `Nemám prístup k funkcii "${capability.id}". Skús to inak.`,
+        suggestions: [
+          { text: 'zoznam poznámok', capabilityId: 'notes.list' },
+          { text: 'zapni svetlo v obývačke', capabilityId: 'lights.set' }
+        ]
+      };
+      logPlannerDecision({ 
+        actor: user, 
+        role, 
+        capabilityId: capability.id, 
+        result, 
+        candidates: [], 
+        duration: Date.now() - startTime, 
+        cfg, 
+        userInput: text,
+        llmIntents: llmResult?.intents.map(i => ({ capabilityId: i.capabilityId, confidence: i.confidence })) || [],
+        usedInDecision: llmUsedInDecision
+      });
+      return result;
+    }
+    
+    // Add capability info to candidates
+    candidates = candidates.map(c => ({ ...c, capability }));
   }
 
   // Step 4: ACL filtering
-  const allowedCandidates = await filterByACL(candidates, user, capability, cfg, context);
+  const allowedCandidates = await filterCandidatesByACL(candidates, user, role, cfg, context);
   
   if (allowedCandidates.length === 0) {
+    const capId = candidates[0]?.capability?.id || candidates[0]?.capabilityId;
     const result = {
       action: 'forbidden',
-      capabilityId: capability.id,
-      reason: `Nemáte oprávnenie na túto akciu (${capability.id}).`
+      capabilityId: capId,
+      reason: `Nemáte oprávnenie na túto akciu (${capId}).`
     };
     logPlannerDecision({ 
       actor: user, 
       role, 
-      capabilityId: capability.id, 
+      capabilityId: capId, 
       result, 
       candidates: candidates.map(c => ({ adapterId: c.adapterId, blocked: true })),
       duration: Date.now() - startTime, 
       cfg,
-      userInput: text
+      userInput: text,
+      llmIntents: llmResult?.intents.map(i => ({ capabilityId: i.capabilityId, confidence: i.confidence })) || [],
+      usedInDecision: llmUsedInDecision
     });
     return result;
   }
 
   // Step 5: Scoring & ranking
-  const scoredCandidates = await scoreCandidates(allowedCandidates, text, profileStack, cfg);
+  const scoredCandidates = await scoreCandidatesWithLLM(allowedCandidates, text, profileStack, cfg, llmResult);
 
-  // Check if we have zero candidates after scoring
   if (scoredCandidates.length === 0) {
     const result = {
       action: 'clarify',
@@ -108,31 +241,36 @@ async function plan({ text, intent, user, context }) {
     logPlannerDecision({ 
       actor: user, 
       role, 
-      capabilityId: capability.id, 
       result, 
       candidates: [],
       profileStack,
       duration: Date.now() - startTime,
       cfg,
-      userInput: text
+      userInput: text,
+      llmIntents: llmResult?.intents.map(i => ({ capabilityId: i.capabilityId, confidence: i.confidence })) || [],
+      usedInDecision: llmUsedInDecision
     });
     return result;
   }
 
   // Step 6: Selection logic
-  const result = selectAdapter(scoredCandidates, capability, cfg);
+  const capId = scoredCandidates[0]?.capability?.id || scoredCandidates[0]?.capabilityId;
+  const result = selectAdapter(scoredCandidates, { id: capId }, cfg);
+  result.profileStack = profileStack;
   
   // Telemetry: log decision with full context
   logPlannerDecision({ 
     actor: user, 
     role, 
-    capabilityId: capability.id, 
+    capabilityId: capId, 
     result, 
     candidates: scoredCandidates.map(c => ({ adapterId: c.adapterId, score: c.confidence })),
     profileStack,
     duration: Date.now() - startTime,
     cfg,
-    userInput: text
+    userInput: text,
+    llmIntents: llmResult?.intents.map(i => ({ capabilityId: i.capabilityId, confidence: i.confidence })) || [],
+    usedInDecision: llmUsedInDecision
   });
   
   return result;
@@ -318,6 +456,170 @@ async function getAdapterCapabilities(adapter, cfg) {
   }
   
   return [];
+}
+
+/**
+ * Build capability registry from adapter configs
+ * This creates a simplified registry for LLM classification
+ */
+function buildRegistryFromAdapters(cfg) {
+  const adapters = cfg.adapters || [];
+  const registry = [];
+  
+  for (const adapter of adapters) {
+    const capabilities = adapter.capabilities || [];
+    for (const cap of capabilities) {
+      registry.push({
+        capabilityId: cap.id,
+        description: cap.description || cap.id,
+        examples: cap.examples || [],
+        adapterIds: [adapter.id],
+        tags: cap.tags || [],
+        plugin: adapter.plugin,
+        operation: cap.operation
+      });
+    }
+  }
+  
+  return registry;
+}
+
+/**
+ * Build candidates from LLM intents
+ * Maps LLM capability IDs to actual adapter candidates
+ */
+async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
+  const candidates = [];
+  const adapters = cfg.adapters || [];
+  
+  for (const intent of llmIntents) {
+    const { capabilityId, confidence, adapterHints, args } = intent;
+    
+    // Find adapters that provide this capability
+    const matchingAdapters = adapters.filter(adapter => {
+      const caps = adapter.capabilities || [];
+      return caps.some(c => c.id === capabilityId);
+    });
+    
+    // Apply adapter hints if provided
+    let selectedAdapters = matchingAdapters;
+    if (adapterHints && adapterHints.length > 0) {
+      const hinted = matchingAdapters.filter(a => adapterHints.includes(a.id));
+      if (hinted.length > 0) {
+        selectedAdapters = hinted;
+      }
+    }
+    
+    // Create candidates
+    for (const adapter of selectedAdapters) {
+      const capability = adapter.capabilities.find(c => c.id === capabilityId);
+      candidates.push({
+        adapterId: adapter.id,
+        capabilityId,
+        capability: {
+          id: capabilityId,
+          description: capability?.description || capabilityId,
+          examples: capability?.examples || [],
+          tags: capability?.tags || []
+        },
+        plugin: adapter.plugin,
+        operation: capability?.operation,
+        llmConfidence: confidence,
+        llmArgs: args || {},
+        profileStack
+      });
+    }
+  }
+  
+  return candidates;
+}
+
+/**
+ * Filter candidates by ACL (unified function for both LLM and keyword candidates)
+ */
+async function filterCandidatesByACL(candidates, user, role, cfg, context) {
+  const { isCapabilityAllowed, resolveRole } = await import('../../router/rbac.mjs').catch(() => ({
+    isCapabilityAllowed: () => true,
+    resolveRole: () => 'guest'
+  }));
+  
+  const actualRole = role || context?.role || resolveRole(context);
+  
+  return candidates.filter(candidate => {
+    const capId = candidate.capabilityId || candidate.capability?.id;
+    return isCapabilityAllowed({ user, role: actualRole, capabilityId: capId, cfg });
+  });
+}
+
+/**
+ * Score candidates with LLM confidence integration
+ * New scoring formula: LLM confidence (0.60) + semantic (0.20) + keyword (0.10) + tags (0.10)
+ */
+async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmResult) {
+  const scored = [];
+  
+  for (const candidate of candidates) {
+    let llmScore = 0;
+    let semanticScore = 0;
+    let keywordScore = 0;
+    let tagScore = 0;
+    
+    // 1. LLM confidence (if candidate came from LLM)
+    if (candidate.llmConfidence !== undefined) {
+      llmScore = candidate.llmConfidence;
+    }
+    
+    // 2. Semantic similarity (lightweight check)
+    try {
+      const examples = candidate.capability?.examples || [];
+      if (examples.length > 0) {
+        const textLower = text.toLowerCase();
+        const exampleMatch = examples.some(ex => textLower.includes(ex.toLowerCase()));
+        semanticScore = exampleMatch ? 0.8 : 0.2;
+      }
+    } catch (error) {
+      semanticScore = 0;
+    }
+    
+    // 3. Keyword matching (simple)
+    const textLower = text.toLowerCase();
+    const capId = candidate.capabilityId || candidate.capability?.id || '';
+    const capParts = capId.split('.');
+    keywordScore = capParts.some(part => textLower.includes(part)) ? 0.7 : 0.1;
+    
+    // 4. Tag affinity
+    const candidateTags = candidate.capability?.tags || [];
+    const profileTags = [
+      ...(profileStack?.primary?.prefer_tags || []),
+      ...(profileStack?.global?.prefer_tags || [])
+    ];
+    const tagMatches = candidateTags.filter(t => profileTags.includes(t)).length;
+    tagScore = tagMatches > 0 ? Math.min(tagMatches * 0.3, 1.0) : 0;
+    
+    // Final score: LLM-first weighting
+    const finalScore = (
+      llmScore * 0.60 +
+      semanticScore * 0.20 +
+      keywordScore * 0.10 +
+      tagScore * 0.10
+    );
+    
+    scored.push({
+      ...candidate,
+      confidence: finalScore,
+      scores: {
+        llm: llmScore,
+        semantic: semanticScore,
+        keyword: keywordScore,
+        tags: tagScore
+      }
+    });
+  }
+  
+  // Sort by confidence descending
+  scored.sort((a, b) => b.confidence - a.confidence);
+  
+  return scored;
 }
 
 /**
@@ -614,7 +916,7 @@ function selectAdapter(scoredCandidates, capability, cfg) {
  * Log structured telemetry for Planner decisions
  * PII-safe: no secrets, hashed user IDs recommended, user input redacted
  */
-function logPlannerDecision({ actor, role, capabilityId, result, candidates = [], profileStack, duration, cfg, userInput }) {
+function logPlannerDecision({ actor, role, capabilityId, result, candidates = [], profileStack, duration, cfg, userInput, llmIntents = [], usedInDecision = false }) {
   const weights = cfg?.planner?.scoring?.weights || {};
   const thresholds = cfg?.planner?.scoring?.thresholds || {};
   
@@ -646,11 +948,18 @@ function logPlannerDecision({ actor, role, capabilityId, result, candidates = []
       tags_match: weights.tags_match || 0.15,
       lexicon_boost: weights.lexicon_boost || 0.15
     },
+    llm: {
+      intents: llmIntents.slice(0, 3).map(i => ({
+        capabilityId: i.capabilityId,
+        confidence: Math.round((i.confidence || 0) * 1000) / 1000
+      })),
+      usedInDecision
+    },
     duration_ms: duration
   };
   
   // Log as single JSON line for structured logging systems (e.g., ELK, Splunk)
-  console.log('[PLANNER_TELEMETRY]', JSON.stringify(telemetry));
+  logger.info('[PLANNER_TELEMETRY]', telemetry);
 }
 
 export {

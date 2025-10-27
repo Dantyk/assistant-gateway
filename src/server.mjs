@@ -495,6 +495,13 @@ async function orchestrate(userInput, req) {
         return (message || 'S čím chceš pomôcť?') + suggestionText;
       }
       
+      case 'answer': {
+        // Smalltalk/direct answer
+        const { message } = planResult;
+        console.log(`💬 [ORCHESTRATE] Answer (smalltalk): ${message?.substring(0, 50)}...`);
+        return message || 'Ahoj!';
+      }
+      
       case 'disambiguate': {
         const { options, reason } = planResult;
         

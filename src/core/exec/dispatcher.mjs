@@ -154,6 +154,28 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
       };
     }
 
+    case 'answer': {
+      // Smalltalk/direct answer without tool execution
+      const { message } = planResult;
+      return {
+        ok: true,
+        data: message || 'Ahoj!',
+        httpStatus: 200,
+      };
+    }
+
+    case 'clarify': {
+      // Ask for clarification with suggestions
+      const { message, suggestions } = planResult;
+      return {
+        ok: false,
+        action: 'clarify',
+        message: message || 'S čím chceš pomôcť?',
+        suggestions: suggestions || [],
+        httpStatus: 300,
+      };
+    }
+
     case 'no_capability': {
       const { capabilityId } = planResult;
       return {
