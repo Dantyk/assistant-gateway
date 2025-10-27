@@ -197,14 +197,21 @@ function buildCallToolDef() {
 // Supports both old (domainName) and new (profileStack) routing
 // ───────────────────────────────────────────────────────────────────────────────
 async function runOneDomain({ userInput, domainName, instances, profileStack }) {
-  // Get domain config to register ALL available instances for this domain
-  const dcfg = (cfg.domains || []).find(x => x.name === domainName);
-  const domainInstances = dcfg?.instances || [];
+  // Determine which instances to register
+  let instancesToRegister;
   
-  // ALWAYS include global_notes as a system-wide service available to all domains
-  const instancesToRegister = new Set([...domainInstances, 'global_notes']);
+  if (profileStack) {
+    // NEW: Use instances from profileStack (already includes the selected adapter)
+    // ALWAYS include global_notes as a system-wide service
+    instancesToRegister = new Set([...(instances || []), 'global_notes']);
+  } else {
+    // LEGACY: Get domain config to register ALL available instances for this domain
+    const dcfg = (cfg.domains || []).find(x => x.name === domainName);
+    const domainInstances = dcfg?.instances || [];
+    instancesToRegister = new Set([...domainInstances, 'global_notes']);
+  }
   
-  // Registruj všetky inštancie pre doménu + global_notes
+  // Register all required instances
   await initDispatcher(cfg, { onlyInstances: instancesToRegister });
 
   // System prompt: NEW (profileStack) or OLD (domainName)
