@@ -627,12 +627,15 @@ async function orchestrate(userInput, req) {
 // API
 // ───────────────────────────────────────────────────────────────────────────────
 app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
+  // Declare actor in outer scope so it's available in catch block
+  let actor = 'unknown';
+  
   try {
     const input = req.body?.input;
     if (!input || typeof input !== 'string') return res.status(400).json({ error: 'input.required' });
     
     // Log request info including user/role details
-    const actor = req.headers['x-user-id'] 
+    actor = req.headers['x-user-id'] 
       || req.cookies?.user_id 
       || req.headers['x-device-id']
       || req.ip 
