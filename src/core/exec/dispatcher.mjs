@@ -89,15 +89,18 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
 
   switch (planResult.action) {
     case 'execute': {
-      const { selectedAdapterId, plugin, operation, args, capabilityId } = planResult;
+      // Extract from candidate (not from top-level planResult)
+      const candidate = planResult.selectedCandidate || planResult;
+      const plugin = candidate.pluginType || planResult.plugin;
+      const instance = candidate.adapterId || planResult.selectedAdapterId;
+      const op = candidate.capability?.operation || planResult.operation;
+      const args = candidate.args || planResult.args;
+      const capabilityId = candidate.capabilityId || planResult.capabilityId;
       
-      // Null checks
-      if (!plugin || !operation) {
-        return {
-          ok: false,
-          error: 'Planner returned execute action but missing plugin or operation',
-          httpStatus: 500,
-        };
+      // Defensive check: ensure we have all required fields
+      if (!plugin || !instance || !op) {
+        console.error('[dispatcher] Incomplete tool call:', { plugin, instance, op, candidate, planResult });
+        throw new Error(`dispatch: incomplete tool call (plugin=${plugin}, instance=${instance}, op=${op})`);
       }
       
       // Confirmation gate: check if this capability requires explicit confirmation
@@ -113,22 +116,22 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
           action: 'ask_confirmation',
           message: `Táto akcia je riziková (${capabilityId}). Naozaj to chceš urobiť? Odpoveď "áno, potvrdzujem" pre pokračovanie.`,
           capabilityId,
-          adapterId: selectedAdapterId,
+          adapterId: instance,
           httpStatus: 412,  // 412 Precondition Failed - requires confirmation
         };
       }
       
       // Dry-run mode: return mock response without execution
       if (globalCfg.features?.dry_run) {
-        console.log(`🧪 [DRY-RUN] Would execute: ${plugin}.${operation} on ${selectedAdapterId}`);
+        console.log(`🧪 [DRY-RUN] Would execute: ${plugin}.${op} on ${instance}`);
         return {
           ok: true,
           dry_run: true,
-          message: `[DRY-RUN] Plánované: ${operation} na ${selectedAdapterId} (plugin: ${plugin})`,
+          message: `[DRY-RUN] Plánované: ${op} na ${instance} (plugin: ${plugin})`,
           plan: {
-            adapterId: selectedAdapterId,
+            adapterId: instance,
             plugin,
-            operation,
+            operation: op,
             args,
             confidence: planResult.confidence
           },
@@ -138,8 +141,8 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
       
       return await dispatchToolCall({
         plugin,
-        instance: selectedAdapterId,
-        op: operation,
+        instance,
+        op,
         args: args || {},
       }, globalCfg);
     }

@@ -1082,9 +1082,10 @@ function selectAdapter(scoredCandidates, capability, cfg) {
       action: 'execute',
       capabilityId: capability.id,
       selectedAdapterId: candidate.adapterId,
+      selectedCandidate: candidate,  // Include full candidate
       plugin: candidate.pluginType,
       operation: candidate.capability.operation,
-      args: {}, // Will be filled by dispatcher
+      args: candidate.args || {}, // Use args from candidate
       confidence: candidate.confidence,
       candidates: scoredCandidates
     };
@@ -1101,9 +1102,10 @@ function selectAdapter(scoredCandidates, capability, cfg) {
       action: 'execute',
       capabilityId: capability.id,
       selectedAdapterId: top1.adapterId,
+      selectedCandidate: top1,  // Include full candidate
       plugin: top1.pluginType,
       operation: top1.capability.operation,
-      args: {},
+      args: top1.args || {},  // Use args from candidate
       confidence: top1.confidence,
       candidates: scoredCandidates,
       _thresholdsUsed: thresholds  // For debugging/telemetry
