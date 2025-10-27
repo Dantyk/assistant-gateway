@@ -581,8 +581,18 @@ async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
     
     // Find adapters that provide this capability
     const matchingAdapters = adapters.filter(adapter => {
-      const caps = adapter.capabilities || [];
-      return caps.some(c => c.id === capabilityId);
+      const caps = adapter.capabilities;
+      
+      // Handle both array and object formats
+      if (Array.isArray(caps)) {
+        return caps.some(c => c && c.id === capabilityId);
+      } else if (caps && typeof caps === 'object') {
+        // Object format with extras
+        const extras = caps.extras || [];
+        return Array.isArray(extras) && extras.some(c => c && c.id === capabilityId);
+      }
+      
+      return false;
     });
     
     // Apply adapter hints if provided
@@ -596,7 +606,24 @@ async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
     
     // Create candidates
     for (const adapter of selectedAdapters) {
-      const capability = adapter.capabilities.find(c => c.id === capabilityId);
+      // Extract capabilities array
+      let capsList = [];
+      if (Array.isArray(adapter.capabilities)) {
+        capsList = adapter.capabilities;
+      } else if (adapter.capabilities && typeof adapter.capabilities === 'object') {
+        capsList = adapter.capabilities.extras || [];
+      }
+      
+      const capability = capsList.find(c => c && c.id === capabilityId);
+      
+      if (!capability) {
+        logger.warn('Capability not found in adapter', { 
+          adapterId: adapter.id, 
+          capabilityId 
+        });
+        continue;
+      }
+      
       candidates.push({
         adapterId: adapter.id,
         capabilityId,

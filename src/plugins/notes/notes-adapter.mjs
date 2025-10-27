@@ -304,10 +304,22 @@ export async function handle(ctx) {
   if (vectorConfig?.enabled) {
     const vectorDbPath = path.resolve(instancePath, 'vectors.db');
     
-    // Reuse singleton instance if same path
+    // Reuse singleton instance if same path and connection is still open
     if (_vectorDbInstance && _vectorDbPath === vectorDbPath) {
-      vectorDb = _vectorDbInstance;
-    } else {
+      try {
+        // Test if connection is still open
+        _vectorDbInstance.prepare('SELECT 1').get();
+        vectorDb = _vectorDbInstance;
+      } catch (error) {
+        // Connection closed, reinitialize
+        console.log(`[notes-adapter] Vector store connection closed, reinitializing: ${vectorDbPath}`);
+        _vectorDbInstance = null;
+        _vectorDbPath = null;
+      }
+    }
+    
+    // Initialize if needed
+    if (!vectorDb) {
       const dimension = vectorConfig.dimension || 384;
       const modelName = instanceConfig?.semantic?.embedding_model || 'unknown';
       vectorDb = initVectorStore(vectorDbPath, dimension, modelName);
