@@ -94,6 +94,31 @@ async function plan({ text, intent, user, context }) {
   // Step 5: Scoring & ranking
   const scoredCandidates = await scoreCandidates(allowedCandidates, text, profileStack, cfg);
 
+  // Check if we have zero candidates after scoring
+  if (scoredCandidates.length === 0) {
+    const result = {
+      action: 'clarify',
+      message: 'S čím chceš pomôcť? Napr.: „zoznam poznámok", „zapni svetlo v obývačke", „zmeň heslo na Wi-Fi"',
+      suggestions: [
+        { text: 'zoznam poznámok', capabilityId: 'notes.list' },
+        { text: 'aká je teplota v obývačke', capabilityId: 'climate.get' },
+        { text: 'zmeň heslo na Wi-Fi', capabilityId: 'wifi.set' }
+      ]
+    };
+    logPlannerDecision({ 
+      actor: user, 
+      role, 
+      capabilityId: capability.id, 
+      result, 
+      candidates: [],
+      profileStack,
+      duration: Date.now() - startTime,
+      cfg,
+      userInput: text
+    });
+    return result;
+  }
+
   // Step 6: Selection logic
   const result = selectAdapter(scoredCandidates, capability, cfg);
   

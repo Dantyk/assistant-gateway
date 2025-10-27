@@ -483,6 +483,18 @@ async function orchestrate(userInput, req) {
         return `Žiadny dostupný adaptér pre požadovanú schopnosť: ${capId}`;
       }
       
+      case 'clarify': {
+        const { message, suggestions } = planResult;
+        console.log(`❓ [ORCHESTRATE] Clarify: zero candidates, asking for clarification`);
+        
+        // Build friendly message with suggestions
+        const suggestionText = suggestions && suggestions.length > 0
+          ? '\n\nNávrhy:\n' + suggestions.map(s => `• ${s.text}`).join('\n')
+          : '';
+        
+        return (message || 'S čím chceš pomôcť?') + suggestionText;
+      }
+      
       case 'disambiguate': {
         const { options, reason } = planResult;
         
