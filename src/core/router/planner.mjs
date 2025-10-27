@@ -764,8 +764,10 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
     let keywordScore = 0;
     let tagScore = 0;
     
-    // 1. LLM confidence (if candidate came from LLM)
-    if (candidate.llmConfidence !== undefined) {
+    // 1. LLM confidence (check both locations for backward compatibility)
+    if (candidate.scores?.llm !== undefined) {
+      llmScore = candidate.scores.llm;
+    } else if (candidate.llmConfidence !== undefined) {
       llmScore = candidate.llmConfidence;
     }
     
