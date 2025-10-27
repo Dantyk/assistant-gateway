@@ -6,19 +6,26 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { embeddingService } from '../embedding/embedding-service.mjs';
 
+// Module-scoped initialization flag for singleton pattern
+let _initialized = false;
+
 /**
  * Initialize vector store database with embeddings table
+ * Idempotent: skip PRAGMAs if already initialized
  */
 function initVectorStore(dbPath, dimension = 384, modelName = 'unknown') {
   const db = new Database(dbPath);
   
-  // Set performance pragmas for production
-  db.pragma('journal_mode = WAL');      // Write-Ahead Logging for better concurrency
-  db.pragma('synchronous = NORMAL');    // Balance safety vs performance (safe on modern FS)
-  db.pragma('cache_size = -64000');     // 64MB cache
-  db.pragma('temp_store = MEMORY');     // Use memory for temp tables
-  
-  console.log('[vector-store] SQLite pragmas applied: WAL mode, synchronous=NORMAL');
+  // Set performance pragmas only once (idempotent)
+  if (!_initialized) {
+    db.pragma('journal_mode = WAL');      // Write-Ahead Logging for better concurrency
+    db.pragma('synchronous = NORMAL');    // Balance safety vs performance (safe on modern FS)
+    db.pragma('cache_size = -64000');     // 64MB cache
+    db.pragma('temp_store = MEMORY');     // Use memory for temp tables
+    
+    console.log('[vector-store] SQLite pragmas applied: WAL mode, synchronous=NORMAL');
+    _initialized = true;
+  }
   
   // Create embeddings table if not exists
   db.prepare(`

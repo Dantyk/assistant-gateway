@@ -15,6 +15,10 @@ import {
 
 function now() { return Math.floor(Date.now()/1000); }
 
+// Module-scoped singleton for vector store
+let _vectorDbInstance = null;
+let _vectorDbPath = null;
+
 /**
  * Base capabilities provided by Notes plugin
  * All notes adapters (memory, knowledge base) inherit these.
@@ -294,15 +298,26 @@ export async function handle(ctx) {
   const db = openDb(instancePath, instanceConfig);
   const { table, c } = ensureSchema(db, instanceConfig);
   
-  // Initialize vector store if vector search is enabled
+  // Initialize vector store if vector search is enabled (singleton pattern)
   let vectorDb = null;
   const vectorConfig = instanceConfig?.semantic?.vector_search;
   if (vectorConfig?.enabled) {
     const vectorDbPath = path.resolve(instancePath, 'vectors.db');
-    const dimension = vectorConfig.dimension || 384;
-    const modelName = instanceConfig?.semantic?.embedding_model || 'unknown';
-    vectorDb = initVectorStore(vectorDbPath, dimension, modelName);
-    console.log(`[notes-adapter] Vector store initialized: ${vectorDbPath} (model=${modelName}, dim=${dimension})`);
+    
+    // Reuse singleton instance if same path
+    if (_vectorDbInstance && _vectorDbPath === vectorDbPath) {
+      vectorDb = _vectorDbInstance;
+    } else {
+      const dimension = vectorConfig.dimension || 384;
+      const modelName = instanceConfig?.semantic?.embedding_model || 'unknown';
+      vectorDb = initVectorStore(vectorDbPath, dimension, modelName);
+      
+      // Cache singleton
+      _vectorDbInstance = vectorDb;
+      _vectorDbPath = vectorDbPath;
+      
+      console.log(`[notes-adapter] Vector store initialized: ${vectorDbPath} (model=${modelName}, dim=${dimension})`);
+    }
   }
 
   const ok  = (payload)=>({ ok:true, ...payload });
