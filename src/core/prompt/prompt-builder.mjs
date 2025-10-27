@@ -15,19 +15,39 @@ function abs(base, rel) { return path.resolve(base, rel); }
  * @returns {string} Concatenated prompt
  */
 export function buildPromptFromProfileStack(cfg, profileStack, instances = []) {
-  const profiles = Array.isArray(profileStack) 
-    ? profileStack 
-    : [profileStack?.primary, profileStack?.global].filter(Boolean);
+  // Extract profile IDs (handle both object and array formats)
+  let profileIds = [];
+  
+  if (Array.isArray(profileStack)) {
+    // Legacy array format: ['smarthome', 'global']
+    profileIds = profileStack;
+  } else if (profileStack && typeof profileStack === 'object') {
+    // New object format: {primary: {id, ...}, global: {id, ...}}
+    const primary = profileStack.primary;
+    const global = profileStack.global;
+    
+    // Extract ID strings from profile objects
+    if (primary && primary.id) {
+      profileIds.push(primary.id);
+    }
+    if (global && global.id && global.id !== primary?.id) {
+      // Add global only if different from primary
+      profileIds.push(global.id);
+    }
+  }
   
   const fragments = [];
   const root = process.cwd();
   
   // Load profile prompts (primary → global)
-  for (const profileName of profiles) {
-    if (!profileName) continue;
+  for (const profileId of profileIds) {
+    if (!profileId || typeof profileId !== 'string') {
+      console.warn(`[prompt-builder] Skipping invalid profile ID:`, profileId);
+      continue;
+    }
     
     // Load from prompts/profiles/ (single source of truth)
-    const profilePath = abs(root, `prompts/profiles/${profileName}.md`);
+    const profilePath = abs(root, `prompts/profiles/${profileId}.md`);
     const content = read(profilePath).trim();
     
     if (content) {
