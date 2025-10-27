@@ -13,6 +13,50 @@ const profileCache = new ProfileCache({ maxSize: 100, ttl: 15000 });
  */
 
 /**
+ * Get guaranteed profile stack with global fallback
+ * Ensures both primary and global are valid profile objects
+ * 
+ * @param {Object} primaryProfile - Primary profile (can be null)
+ * @param {Array} profiles - All profiles from config
+ * @returns {ProfileStack} Valid stack with { primary, global }
+ */
+function getProfileStack(primaryProfile, profiles) {
+  const globalProfile = profiles.find(p => p.id === 'global') || {
+    id: 'global',
+    prefer_tags: ['global'],
+    prompt_fragments: []
+  };
+  
+  if (!primaryProfile || !primaryProfile.id) {
+    // No primary → use global for both
+    return {
+      primary: globalProfile,
+      global: globalProfile
+    };
+  }
+  
+  // Valid primary exists
+  const stack = { primary: primaryProfile, global: null };
+  
+  if (primaryProfile.id === 'global') {
+    // Primary is already global
+    stack.global = globalProfile;
+  } else {
+    // Resolve fallback chain
+    const fallbackId = primaryProfile.fallback_profile || 'global';
+    const fallbackProfile = profiles.find(p => p.id === fallbackId);
+    
+    if (fallbackProfile && fallbackProfile.id !== primaryProfile.id) {
+      stack.global = fallbackProfile;
+    } else {
+      stack.global = globalProfile;
+    }
+  }
+  
+  return stack;
+}
+
+/**
  * Resolve profile stack for user
  * Returns [primary, global] with deduplication and cycle prevention
  * 
@@ -54,48 +98,18 @@ export async function resolveProfileStack({ text, user, context }) {
     // Use cached last profile
     primaryProfileId = lastProfile;
   } else {
-    // Detect from text keywords (backward compat with domain signals)
-    primaryProfileId = detectProfileFromSignals(text, cfg) || cfg.profiles?.find(p => p.default)?.id || 'global';
+    // Detect from text keywords or fallback to global
+    primaryProfileId = detectProfileFromSignals(text, cfg) || 'global';
   }
   
-  // 4. Build profile stack with fallback
+  // 4. Build profile stack with guaranteed valid fallback
   const profiles = cfg.profiles || [];
   const primaryProfile = profiles.find(p => p.id === primaryProfileId);
-  const globalProfile = profiles.find(p => p.id === 'global');
   
-  if (!primaryProfile) {
-    console.warn(`[profile-resolver] Profile ${primaryProfileId} not found, using global`);
-    const fallbackStack = {
-      primary: globalProfile || { id: 'global', prefer_tags: ['global'], prompt_fragments: [] },
-      global: globalProfile || { id: 'global', prefer_tags: ['global'], prompt_fragments: [] }
-    };
-    
-    // Cache fallback result too (reuse cacheKey from above)
-    profileCache.set(cacheKey, fallbackStack);
-    
-    return fallbackStack;
-  }
+  // Use helper to guarantee valid stack
+  const stack = getProfileStack(primaryProfile, profiles);
   
-  // Resolve fallback chain (max depth 2-3, prevent cycles)
-  const stack = { primary: primaryProfile, global: null };
-  
-  if (primaryProfile.id !== 'global') {
-    const fallbackId = primaryProfile.fallback_profile || 'global';
-    const fallbackProfile = profiles.find(p => p.id === fallbackId);
-    
-    if (fallbackProfile && fallbackProfile.id !== primaryProfile.id) {
-      stack.global = fallbackProfile;
-    } else if (globalProfile) {
-      stack.global = globalProfile;
-    }
-  }
-  
-  // If primary is global, set both to global
-  if (!stack.global) {
-    stack.global = stack.primary;
-  }
-  
-  // Cache the result (reuse cacheKey from top of function)
+  // Cache the result
   profileCache.set(cacheKey, stack);
   
   return stack;

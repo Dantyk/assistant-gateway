@@ -47,7 +47,22 @@ async function plan({ text, intent, user, context }) {
   const startTime = Date.now();
   
   // Step 1: Resolve profile stack (needed for LLM catalogue filtering)
-  const profileStack = await resolveProfileStack({ text, user, context });
+  let profileStack = await resolveProfileStack({ text, user, context });
+  
+  // Guarantee valid profileStack with global fallback
+  if (!profileStack || !profileStack.primary || !profileStack.global) {
+    const profiles = cfg.profiles || [];
+    const globalProfile = profiles.find(p => p.id === 'global') || {
+      id: 'global',
+      prefer_tags: ['global'],
+      prompt_fragments: []
+    };
+    profileStack = {
+      primary: globalProfile,
+      global: globalProfile
+    };
+    logger.warn('Profile stack was falsy, rebuilt with global fallback', { user, text: text.substring(0, 50) });
+  }
 
   // Step 2: LLM Intent Classification (if enabled)
   const llmConfig = cfg.planner?.llm || {};
