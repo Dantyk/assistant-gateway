@@ -147,14 +147,14 @@ async function plan({ text, intent, user, context }) {
   let candidates = [];
   
   if (llmEnabled && llmResult && llmResult.intents.length > 0) {
-    // Use LLM intents
+    // Use LLM intents (with profile tag preference and adapter fallback)
     const minConfidence = llmConfig.min_llm_confidence || 0.30;
     const filteredIntents = llmResult.intents.filter(i => i.confidence >= minConfidence);
     
     candidates = await buildCandidatesFromLLMIntents(filteredIntents, profileStack, cfg);
     llmUsedInDecision = candidates.length > 0;
     
-    // Track LLM usage
+    // Track LLM usage in telemetry
     metrics.plannerLlmUsed.inc({ used: llmUsedInDecision.toString() });
   }
   
@@ -587,6 +587,11 @@ async function buildRegistryFromAdapters(cfg) {
  * Build candidates from LLM intents
  * Maps LLM capability IDs to actual adapter candidates
  */
+/**
+ * Build candidates from LLM intents
+ * Maps LLM capability IDs to actual adapter candidates
+ * Tries profile tag matches first, then falls back to all adapters
+ */
 async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
   const candidates = [];
   const adapters = cfg.adapters || [];
@@ -594,7 +599,7 @@ async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
   for (const intent of llmIntents) {
     const { capabilityId, confidence, adapterHints, args } = intent;
     
-    // Find adapters that provide this capability
+    // Find all adapters that provide this capability
     const matchingAdapters = adapters.filter(adapter => {
       const caps = adapter.capabilities;
       
@@ -610,8 +615,27 @@ async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
       return false;
     });
     
-    // Apply adapter hints if provided
-    let selectedAdapters = matchingAdapters;
+    // 1) Try to match adapters by profile tags first
+    const profileTags = new Set([
+      ...(profileStack?.primary?.prefer_tags || []),
+      ...(profileStack?.global?.prefer_tags || [])
+    ]);
+    
+    let selectedAdapters = [];
+    
+    if (profileTags.size > 0) {
+      selectedAdapters = matchingAdapters.filter(adapter => {
+        const adapterTags = adapter.tags || [];
+        return adapterTags.some(tag => profileTags.has(tag));
+      });
+    }
+    
+    // 2) Fallback to all matching adapters if no tag matches
+    if (selectedAdapters.length === 0) {
+      selectedAdapters = matchingAdapters;
+    }
+    
+    // 3) Apply adapter hints if provided (override profile tags)
     if (adapterHints && adapterHints.length > 0) {
       const hinted = matchingAdapters.filter(a => adapterHints.includes(a.id));
       if (hinted.length > 0) {
@@ -652,7 +676,8 @@ async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
         operation: capability?.operation,
         llmConfidence: confidence,
         llmArgs: args || {},
-        profileStack
+        profileStack,
+        fromLLM: true  // Mark as LLM-originated candidate
       });
     }
   }
