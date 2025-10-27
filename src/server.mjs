@@ -197,10 +197,17 @@ function buildCallToolDef() {
 // Supports both old (domainName) and new (profileStack) routing
 // ───────────────────────────────────────────────────────────────────────────────
 async function runOneDomain({ userInput, domainName, instances, profileStack }) {
+  console.log(`[runOneDomain] Called with:`, {
+    hasDomainName: !!domainName,
+    hasProfileStack: !!profileStack,
+    profileStackKeys: profileStack ? Object.keys(profileStack) : null,
+    instances
+  });
+  
   // Determine which instances to register
   let instancesToRegister;
   
-  if (profileStack) {
+  if (profileStack && Object.keys(profileStack).length > 0) {
     // NEW: Use instances from profileStack (already includes the selected adapter)
     // ALWAYS include global_notes as a system-wide service
     instancesToRegister = new Set([...(instances || []), 'global_notes']);
@@ -216,9 +223,11 @@ async function runOneDomain({ userInput, domainName, instances, profileStack }) 
 
   // System prompt: NEW (profileStack) or OLD (domainName)
   let system;
-  if (profileStack) {
+  if (profileStack && Object.keys(profileStack).length > 0) {
+    console.log(`[runOneDomain] Using NEW profileStack-based prompt`);
     system = buildPromptFromProfileStack(cfg, profileStack, instances);
   } else {
+    console.log(`[runOneDomain] Using LEGACY domain-based prompt for domain="${domainName}"`);
     // Fallback to old domain-based prompt (deprecated)
     system = buildPromptForDomain(cfg, domainName, instances);
   }
