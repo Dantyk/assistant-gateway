@@ -235,6 +235,7 @@ planner:
     max_tokens: 256
     max_capabilities: 40
     min_llm_confidence: 0.30      # Filter out very weak LLM proposals
+    high_confidence_threshold: 0.70  # Trust LLM at this confidence even with weak keywords
     prefer_profile_tags: true      # Prioritize capabilities matching profile tags
     only_acl_allowed: true         # Send only ACL-allowed capabilities to model (privacy & precision)
   

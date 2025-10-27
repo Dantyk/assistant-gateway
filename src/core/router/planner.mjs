@@ -708,6 +708,8 @@ async function filterCandidatesByACL(candidates, user, role, cfg, context) {
  */
 async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmResult) {
   const scored = [];
+  const llmConfig = cfg.planner?.llm || {};
+  const highConfidenceThreshold = llmConfig.high_confidence_threshold || 0.70;
   
   for (const candidate of candidates) {
     let llmScore = 0;
@@ -747,13 +749,27 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
     const tagMatches = candidateTags.filter(t => profileTags.includes(t)).length;
     tagScore = tagMatches > 0 ? Math.min(tagMatches * 0.3, 1.0) : 0;
     
-    // Final score: LLM-first weighting
-    const finalScore = (
-      llmScore * 0.60 +
-      semanticScore * 0.20 +
-      keywordScore * 0.10 +
-      tagScore * 0.10
-    );
+    // Final score calculation with high-confidence LLM boost
+    let finalScore;
+    
+    if (llmScore >= highConfidenceThreshold) {
+      // High-confidence LLM: trust it strongly, allow weak keywords
+      // Give LLM even more weight (80%) when it's highly confident
+      finalScore = (
+        llmScore * 0.80 +
+        semanticScore * 0.10 +
+        keywordScore * 0.05 +
+        tagScore * 0.05
+      );
+    } else {
+      // Normal LLM-first weighting
+      finalScore = (
+        llmScore * 0.60 +
+        semanticScore * 0.20 +
+        keywordScore * 0.10 +
+        tagScore * 0.10
+      );
+    }
     
     scored.push({
       ...candidate,
@@ -763,7 +779,8 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
         semantic: semanticScore,
         keyword: keywordScore,
         tags: tagScore
-      }
+      },
+      highConfidenceLLM: llmScore >= highConfidenceThreshold
     });
   }
   
