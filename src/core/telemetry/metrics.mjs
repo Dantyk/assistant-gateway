@@ -220,6 +220,26 @@ export const metrics = {
     'assistant_rate_limit_tokens',
     'Current rate limit tokens per actor',
     ['actor']
+  ),
+  
+  // Planner LLM metrics
+  plannerLlmCalls: new Counter(
+    'planner_llm_calls_total',
+    'Total LLM intent classification calls',
+    ['status'] // success, error
+  ),
+  
+  plannerLlmLatency: new Histogram(
+    'planner_llm_latency_ms',
+    'LLM intent classification latency in milliseconds',
+    [],
+    [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000] // ms buckets
+  ),
+  
+  plannerLlmUsed: new Counter(
+    'planner_llm_used_in_decision_total',
+    'LLM intents actually used in routing decision',
+    ['used'] // true, false
   )
 };
 

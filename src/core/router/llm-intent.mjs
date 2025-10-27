@@ -4,6 +4,7 @@
 import OpenAI from 'openai';
 import { redactUserInput } from '../telemetry/redact.mjs';
 import { logger } from '../telemetry/logger.mjs';
+import { metrics } from '../telemetry/metrics.mjs';
 
 /**
  * Classify user intent using LLM
@@ -51,6 +52,10 @@ export async function classifyIntent({ input, actor, role, profileStack, registr
     const responseText = completion.choices[0]?.message?.content || '{}';
     const latency = Date.now() - startTime;
     
+    // Track metrics
+    metrics.plannerLlmCalls.inc({ status: 'success' });
+    metrics.plannerLlmLatency.observe({}, latency);
+    
     // Parse JSON response
     let result;
     try {
@@ -88,6 +93,11 @@ export async function classifyIntent({ input, actor, role, profileStack, registr
     
   } catch (error) {
     const latency = Date.now() - startTime;
+    
+    // Track error metrics
+    metrics.plannerLlmCalls.inc({ status: 'error' });
+    metrics.plannerLlmLatency.observe({}, latency);
+    
     logger.error('LLM intent classification failed', {
       actor,
       role,
