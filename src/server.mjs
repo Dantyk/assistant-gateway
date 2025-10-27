@@ -426,7 +426,7 @@ async function orchestrate(userInput, req) {
   if (usePlannerRouting) {
     try {
       console.log('🔀 [ORCHESTRATE] Using capability-based Planner...');
-      planResult = await plan({ text: userInput, user: actor, context: {}, cfg });
+      planResult = await plan({ text: userInput, user: actor, context: { cfg, role, notesPlugin }, cfg });
       console.log(`📂 [ORCHESTRATE] Planner result:`, JSON.stringify(planResult, null, 2));
     } catch (error) {
       console.error('[orchestrate] Planner failed, falling back to old router:', error);

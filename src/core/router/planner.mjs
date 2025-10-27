@@ -70,7 +70,7 @@ async function plan({ text, intent, user, context }) {
   }
 
   // Step 4: ACL filtering
-  const allowedCandidates = await filterByACL(candidates, user, role, capability, cfg);
+  const allowedCandidates = await filterByACL(candidates, user, capability, cfg, context);
   
   if (allowedCandidates.length === 0) {
     const result = {
@@ -297,12 +297,17 @@ async function getAdapterCapabilities(adapter, cfg) {
 
 /**
  * Filter candidates by ACL (capability-based permissions)
+ * Prefers context.role if present; only fallback to resolveRole if missing
  */
-async function filterByACL(candidates, user, role, capability, cfg) {
+async function filterByACL(candidates, user, capability, cfg, context) {
   // Import rbac module
-  const { isCapabilityAllowed } = await import('../../router/rbac.mjs').catch(() => ({
-    isCapabilityAllowed: () => true // fallback if not yet implemented
+  const { isCapabilityAllowed, resolveRole } = await import('../../router/rbac.mjs').catch(() => ({
+    isCapabilityAllowed: () => true, // fallback if not yet implemented
+    resolveRole: () => 'guest'
   }));
+  
+  // Prefer context.role if present; only fallback to resolveRole if missing
+  const role = context?.role || resolveRole(context);
   
   const allowed = candidates.filter(candidate => {
     return isCapabilityAllowed({ user, role, capabilityId: capability.id, cfg });
