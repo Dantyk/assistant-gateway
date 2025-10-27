@@ -181,7 +181,16 @@ async function plan({ text, intent, user, context }) {
     const minConfidence = llmConfig.min_llm_confidence || 0.30;
     const filteredIntents = llmResult.intents.filter(i => i.confidence >= minConfidence);
     
-    candidates = await buildCandidatesFromLLMIntents(filteredIntents, profileStack, cfg);
+    // Build registry for effective capability lookup
+    const registry = await buildRegistryFromAdapters(cfg);
+    
+    // Build candidates using effective registry (respects inherit + disables)
+    candidates = await buildCandidatesFromLLMIntents(filteredIntents, profileStack, cfg, registry);
+    
+    // Apply ACL filter to LLM-derived candidates
+    candidates = await filterCandidatesByACL(candidates, user, role, cfg, context);
+    
+    // Mark LLM as used if we have candidates after ACL
     llmUsedInDecision = candidates.length > 0;
     
     // Track LLM usage in telemetry
@@ -619,31 +628,40 @@ async function buildRegistryFromAdapters(cfg) {
  */
 /**
  * Build candidates from LLM intents
- * Maps LLM capability IDs to actual adapter candidates
+ * Maps LLM capability IDs to actual adapter candidates using the effective registry
  * Tries profile tag matches first, then falls back to all adapters
+ * 
+ * @param {Array} llmIntents - LLM classified intents
+ * @param {Object} profileStack - Profile stack {primary, global}
+ * @param {Object} cfg - Configuration
+ * @param {Array} registry - Effective capability registry (respects inherit + disables)
+ * @returns {Promise<Array>} - Candidate objects
  */
-async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
+async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg, registry) {
   const candidates = [];
   const adapters = cfg.adapters || [];
   
   for (const intent of llmIntents) {
     const { capabilityId, confidence, adapterHints, args } = intent;
     
-    // Find all adapters that provide this capability
-    const matchingAdapters = adapters.filter(adapter => {
-      const caps = adapter.capabilities;
-      
-      // Handle both array and object formats
-      if (Array.isArray(caps)) {
-        return caps.some(c => c && c.id === capabilityId);
-      } else if (caps && typeof caps === 'object') {
-        // Object format with extras
-        const extras = caps.extras || [];
-        return Array.isArray(extras) && extras.some(c => c && c.id === capabilityId);
-      }
-      
-      return false;
-    });
+    // Find all registry items matching this capability
+    const items = registry.filter(r => r.capabilityId === capabilityId);
+    
+    if (items.length === 0) {
+      logger.warn('Capability not found in registry', { capabilityId });
+      continue;
+    }
+    
+    // Extract unique adapter IDs from registry items
+    const adapterIds = Array.from(new Set(items.flatMap(i => i.adapterIds || [])));
+    
+    // Map IDs to adapter objects from cfg.adapters
+    const allMatching = adapters.filter(a => adapterIds.includes(a.id));
+    
+    if (allMatching.length === 0) {
+      logger.warn('No adapters found for capability', { capabilityId, adapterIds });
+      continue;
+    }
     
     // 1) Try to match adapters by profile tags first
     const profileTags = new Set([
@@ -654,7 +672,7 @@ async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
     let selectedAdapters = [];
     
     if (profileTags.size > 0) {
-      selectedAdapters = matchingAdapters.filter(adapter => {
+      selectedAdapters = allMatching.filter(adapter => {
         const adapterTags = adapter.tags || [];
         return adapterTags.some(tag => profileTags.has(tag));
       });
@@ -662,50 +680,42 @@ async function buildCandidatesFromLLMIntents(llmIntents, profileStack, cfg) {
     
     // 2) Fallback to all matching adapters if no tag matches
     if (selectedAdapters.length === 0) {
-      selectedAdapters = matchingAdapters;
+      selectedAdapters = allMatching;
     }
     
     // 3) Apply adapter hints if provided (override profile tags)
     if (adapterHints && adapterHints.length > 0) {
-      const hinted = matchingAdapters.filter(a => adapterHints.includes(a.id));
+      const hinted = allMatching.filter(a => adapterHints.includes(a.id));
       if (hinted.length > 0) {
         selectedAdapters = hinted;
       }
     }
     
-    // Create candidates
+    // Create candidates with capability info from registry
     for (const adapter of selectedAdapters) {
-      // Extract capabilities array
-      let capsList = [];
-      if (Array.isArray(adapter.capabilities)) {
-        capsList = adapter.capabilities;
-      } else if (adapter.capabilities && typeof adapter.capabilities === 'object') {
-        capsList = adapter.capabilities.extras || [];
-      }
-      
-      const capability = capsList.find(c => c && c.id === capabilityId);
-      
-      if (!capability) {
-        logger.warn('Capability not found in adapter', { 
-          adapterId: adapter.id, 
-          capabilityId 
-        });
-        continue;
-      }
+      // Find the registry item for this adapter
+      const item = items.find(i => (i.adapterIds || []).includes(adapter.id)) || items[0];
       
       candidates.push({
         adapterId: adapter.id,
+        pluginType: item.plugin,
         capabilityId,
         capability: {
           id: capabilityId,
-          description: capability?.description || capabilityId,
-          examples: capability?.examples || [],
-          tags: capability?.tags || []
+          category: capabilityId.split('.')[0],
+          description: item.description || capabilityId,
+          operation: item.operation,
+          tags: item.tags || []
         },
-        plugin: adapter.plugin,
-        operation: capability?.operation,
-        llmConfidence: confidence,
-        llmArgs: args || {},
+        tags: adapter.tags || [],
+        args: args || {},
+        confidence: confidence,  // LLM confidence as starting point
+        scores: {
+          llm: confidence,
+          semantic: 0,
+          keyword: 0,
+          tags: 0
+        },
         profileStack,
         fromLLM: true  // Mark as LLM-originated candidate
       });
