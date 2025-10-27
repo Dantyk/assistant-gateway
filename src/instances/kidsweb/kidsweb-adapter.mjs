@@ -140,7 +140,7 @@ export async function handle(ctx) {
     'quota_status', 'quota_report', 'quota_reset', 'quota_tick', 'quota_set_limit',
     'quota_get_limit', 'quota_whitelist',
     'web_enable', 'web_disable', 'web_status', 'web_top', 'web_top_ip', 'web_debug_ip', 'web_compact',
-    'net_list', 'net_blocked', 'net_block', 'net_unblock', 'net_activity', 'net_watch'
+    'net_list', 'net_list_devices', 'net_blocked', 'net_block', 'net_unblock', 'net_activity', 'net_watch'
   ];
   
   if (sshOps.includes(op)) {
@@ -259,7 +259,8 @@ export async function handle(ctx) {
     }
     
     // NET operácie
-    if (op === 'net_list') {
+    // List devices (supports both net_list and net_list_devices operations)
+    if (op === 'net_list' || op === 'net_list_devices') {
       const { stdout, stderr } = await runSSH(ssh, '/usr/local/bin/kidsctl.sh list');
       return { ok: true, stdout, stderr };
     }
