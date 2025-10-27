@@ -465,18 +465,19 @@ async function orchestrate(userInput, req) {
         // No longer need domain mapping - profileStack has everything
         const instances = [selectedAdapterId];
         
-        // Debug: Check what we're about to pass
+        // profileStack is in selectedCandidate, not at top level of planResult
+        const profileStack = planResult.selectedCandidate?.profileStack || planResult.profileStack;
+        
         console.log(`[ORCHESTRATE] About to call runOneDomain with:`, {
-          hasProfileStack: !!planResult.profileStack,
-          profileStackKeys: planResult.profileStack ? Object.keys(planResult.profileStack) : null,
-          profileStackValue: planResult.profileStack
+          hasProfileStack: !!profileStack,
+          profileStackKeys: profileStack ? Object.keys(profileStack) : null
         });
         
         // Use profileStack from planResult (domainName not needed anymore)
         const reply = await runOneDomain({ 
           userInput, 
           instances, 
-          profileStack: planResult.profileStack 
+          profileStack 
         });
         console.log(`✅ [ORCHESTRATE] Final reply (${reply?.length || 0} chars)`);
         return reply || '';
