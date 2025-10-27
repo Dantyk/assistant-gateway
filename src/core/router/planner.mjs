@@ -58,7 +58,7 @@ async function plan({ text, intent, user, context }) {
   if (llmEnabled) {
     // Build capability registry for LLM (this would normally come from adapters)
     // For now, we'll build it from adapters in config
-    const registry = buildRegistryFromAdapters(cfg);
+    const registry = await buildRegistryFromAdapters(cfg);
     
     // Filter registry for LLM using buildCapabilityCatalogue
     const { capabilities } = buildCapabilityCatalogue({ 
@@ -461,22 +461,106 @@ async function getAdapterCapabilities(adapter, cfg) {
 /**
  * Build capability registry from adapter configs
  * This creates a simplified registry for LLM classification
+ * Supports dynamic plugin imports, capability inheritance, and safe merging
  */
-function buildRegistryFromAdapters(cfg) {
+async function buildRegistryFromAdapters(cfg) {
   const adapters = cfg.adapters || [];
   const registry = [];
   
   for (const adapter of adapters) {
-    const capabilities = adapter.capabilities || [];
-    for (const cap of capabilities) {
-      registry.push({
-        capabilityId: cap.id,
-        description: cap.description || cap.id,
-        examples: cap.examples || [],
-        adapterIds: [adapter.id],
-        tags: cap.tags || [],
-        plugin: adapter.plugin,
-        operation: cap.operation
+    try {
+      const adapterId = adapter.id;
+      const adapterType = adapter.plugin || adapter.type;
+      
+      if (!adapterId || !adapterType) {
+        logger.warn('Skipping adapter without id or type', { adapter });
+        continue;
+      }
+      
+      // Dynamically import the plugin adapter module
+      let plugin = null;
+      let baseCaps = [];
+      
+      try {
+        const pluginPath = `../../plugins/${adapterType}/${adapterType}-adapter.mjs`;
+        plugin = await import(pluginPath);
+        
+        // Get base capabilities from plugin
+        if (typeof plugin.getCapabilities === 'function') {
+          baseCaps = plugin.getCapabilities(adapter);
+        } else if (Array.isArray(plugin.BASE_CAPABILITIES)) {
+          baseCaps = plugin.BASE_CAPABILITIES;
+        }
+      } catch (importError) {
+        logger.debug('Could not import plugin for capabilities', { 
+          adapterId, 
+          adapterType, 
+          error: importError.message 
+        });
+        // Continue with empty baseCaps
+      }
+      
+      // Normalize adapter capabilities config (object or undefined)
+      const capCfg = adapter.capabilities ?? { inherit: true, disables: [], extras: [] };
+      
+      // Handle both object and array formats
+      let disables = [];
+      let extras = [];
+      let inherit = true;
+      
+      if (Array.isArray(capCfg)) {
+        // Legacy array format: treat as extras with full inheritance
+        extras = capCfg;
+        inherit = true;
+      } else if (typeof capCfg === 'object' && capCfg !== null) {
+        // Object format with inherit/disables/extras
+        disables = Array.isArray(capCfg.disables) ? capCfg.disables : [];
+        extras = Array.isArray(capCfg.extras) ? capCfg.extras : [];
+        inherit = capCfg.inherit !== false;
+      }
+      
+      // Build effective capabilities list
+      let effective = inherit ? [...(Array.isArray(baseCaps) ? baseCaps : [])] : [];
+      if (extras.length) {
+        effective.push(...extras);
+      }
+      if (disables.length) {
+        effective = effective.filter(c => c && c.id && !disables.includes(c.id));
+      }
+      
+      // Defensive checks
+      if (!Array.isArray(effective)) {
+        effective = [];
+      }
+      effective = effective.filter(c => c && typeof c.id === 'string');
+      
+      // Register capabilities
+      for (const cap of effective) {
+        // Require operation or skip with warning
+        if (!cap.operation) {
+          logger.warn('Skipping capability without operation', { 
+            adapterId, 
+            capabilityId: cap.id 
+          });
+          continue;
+        }
+        
+        registry.push({
+          capabilityId: cap.id,
+          description: cap.description || cap.id,
+          examples: cap.examples || [],
+          adapterIds: [adapterId],
+          tags: cap.tags || [],
+          plugin: adapterType,
+          operation: cap.operation
+        });
+      }
+      
+    } catch (error) {
+      // Log warning but continue processing other adapters
+      logger.warn('Error building registry for adapter', { 
+        adapterId: adapter?.id, 
+        error: error.message 
       });
     }
   }
