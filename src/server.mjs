@@ -453,23 +453,12 @@ async function orchestrate(userInput, req) {
           await saveLastProfile(actor, selectedProfile, cfg, notesPlugin);
         }
         
-        // Map adapter to domain (temporary compatibility layer)
-        const adapterToDomain = {
-          'oh_home': 'my-smarthome',
-          'oh_cabin': 'my-smarthome',
-          'kidsweb': 'my-intranet',
-          'standardweb': 'my-intranet',
-          'global_notes': 'general',
-        };
-        const domain = adapterToDomain[selectedAdapterId] || 'general';
-        
-        const dcfg = (cfg.domains || []).find(x => x.name === domain);
+        // No longer need domain mapping - profileStack has everything
         const instances = [selectedAdapterId];
         
-        // Use profileStack from planResult
+        // Use profileStack from planResult (domainName not needed anymore)
         const reply = await runOneDomain({ 
           userInput, 
-          domainName: domain, 
           instances, 
           profileStack: planResult.profileStack 
         });
