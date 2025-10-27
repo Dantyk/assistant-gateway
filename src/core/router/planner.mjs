@@ -39,6 +39,40 @@ function isSafeCapability(capabilityId, safePatterns = []) {
 }
 
 /**
+ * Detect adapter hint from user input
+ * Checks if user mentioned adapter ID or any of its aliases
+ * 
+ * @param {string} textLower - Lowercase user input
+ * @param {Array} candidates - Candidate adapters
+ * @param {Object} cfg - Configuration
+ * @returns {string|null} - Adapter ID if hint detected, null otherwise
+ */
+function detectAdapterHintFromInput(textLower, candidates, cfg) {
+  const adapters = cfg.adapters || [];
+  const candidateAdapterIds = new Set(candidates.map(c => c.adapterId));
+  
+  for (const adapter of adapters) {
+    // Skip if not in candidates
+    if (!candidateAdapterIds.has(adapter.id)) continue;
+    
+    // Check adapter ID
+    if (textLower.includes(adapter.id.toLowerCase())) {
+      return adapter.id;
+    }
+    
+    // Check aliases
+    const aliases = adapter.aliases || [];
+    for (const alias of aliases) {
+      if (textLower.includes(alias.toLowerCase())) {
+        return adapter.id;
+      }
+    }
+  }
+  
+  return null;
+}
+
+/**
  * Get friendly label for adapter (fallback to ID if no label configured)
  * @param {string} adapterId - Adapter ID
  * @param {Object} cfg - Configuration object
@@ -284,8 +318,59 @@ async function plan({ text, intent, user, context }) {
     return result;
   }
 
-  // Step 5: Scoring & ranking
-  const scoredCandidates = await scoreCandidatesWithLLM(allowedCandidates, text, profileStack, cfg, llmResult);
+  // Step 4.5: Detect adapter hints from user input
+  const textLower = text.toLowerCase();
+  const hintedAdapter = detectAdapterHintFromInput(textLower, allowedCandidates, cfg);
+  
+  // If user explicitly mentioned an adapter and there's exactly one match, select it directly
+  if (hintedAdapter && allowedCandidates.filter(c => c.adapterId === hintedAdapter).length === 1) {
+    const hintedCandidate = allowedCandidates.find(c => c.adapterId === hintedAdapter);
+    const capId = hintedCandidate.capability?.id || hintedCandidate.capabilityId;
+    
+    logger.info('Adapter hint detected from input', { 
+      adapterId: hintedAdapter, 
+      userInput: text.substring(0, 50) 
+    });
+    
+    const result = {
+      action: 'execute',
+      capabilityId: capId,
+      selectedAdapterId: hintedCandidate.adapterId,
+      selectedCandidate: hintedCandidate,
+      plugin: hintedCandidate.pluginType,
+      operation: hintedCandidate.capability?.operation,
+      args: hintedCandidate.args || {},
+      confidence: 1.0,  // High confidence due to explicit mention
+      adapterHint: true,
+      candidates: [hintedCandidate]
+    };
+    
+    logPlannerDecision({ 
+      actor: user, 
+      role, 
+      capabilityId: capId, 
+      result, 
+      candidates: [{ adapterId: hintedCandidate.adapterId, score: 1.0, adapterHint: true }],
+      profileStack,
+      duration: Date.now() - startTime,
+      cfg,
+      userInput: text,
+      llmIntents: llmResult?.intents.map(i => ({ capabilityId: i.capabilityId, confidence: i.confidence })) || [],
+      usedInDecision: llmUsedInDecision
+    });
+    
+    return result;
+  }
+
+  // Step 5: Scoring & ranking (with adapter hint boost if detected)
+  const scoredCandidates = await scoreCandidatesWithLLM(
+    allowedCandidates, 
+    text, 
+    profileStack, 
+    cfg, 
+    llmResult,
+    hintedAdapter  // Pass hint to scoring function
+  );
 
   if (scoredCandidates.length === 0) {
     const result = {
@@ -750,8 +835,16 @@ async function filterCandidatesByACL(candidates, user, role, cfg, context) {
 /**
  * Score candidates with LLM confidence integration
  * New scoring formula: LLM confidence (0.60) + semantic (0.20) + keyword (0.10) + tags (0.10)
+ * 
+ * @param {Array} candidates - Candidates to score
+ * @param {string} text - User input
+ * @param {Object} profileStack - Profile stack
+ * @param {Object} cfg - Configuration
+ * @param {Object} llmResult - LLM classification result
+ * @param {string|null} hintedAdapter - Adapter ID if hint detected from input
+ * @returns {Promise<Array>} - Scored and sorted candidates
  */
-async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmResult) {
+async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmResult, hintedAdapter = null) {
   const scored = [];
   const llmConfig = cfg.planner?.llm || {};
   const highConfidenceThreshold = llmConfig.high_confidence_threshold || 0.70;
@@ -774,21 +867,27 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
     const capId = candidate.capabilityId || candidate.capability?.id || '';
     const isSafe = isSafeCapability(capId, safeCapabilities);
     
+    // Adapter hint boost: if this candidate matches the hinted adapter, boost tags score
+    const hasAdapterHint = hintedAdapter && candidate.adapterId === hintedAdapter;
+    
     // For safe capabilities with high LLM confidence, we can skip other checks
     if (isSafe && llmScore >= minLlmConfidence) {
       // Trust LLM completely for safe read operations
-      // Use LLM confidence directly as final score
+      // Use LLM confidence directly as final score, plus adapter hint boost
+      const finalScore = hasAdapterHint ? Math.min(llmScore + 0.2, 1.0) : llmScore;
+      
       scored.push({
         ...candidate,
-        confidence: llmScore,
+        confidence: finalScore,
         scores: {
           llm: llmScore,
           semantic: 0,
           keyword: 0,
-          tags: 0
+          tags: hasAdapterHint ? 0.2 : 0
         },
         highConfidenceLLM: llmScore >= highConfidenceThreshold,
-        safeCapability: true
+        safeCapability: true,
+        adapterHint: hasAdapterHint
       });
       continue; // Skip other scoring for safe capabilities
     }
@@ -810,7 +909,7 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
     const capParts = capId.split('.');
     keywordScore = capParts.some(part => textLower.includes(part)) ? 0.7 : 0.1;
     
-    // 4. Tag affinity
+    // 4. Tag affinity (with adapter hint boost)
     const candidateTags = candidate.capability?.tags || [];
     const profileTags = [
       ...(profileStack?.primary?.prefer_tags || []),
@@ -818,6 +917,10 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
     ];
     const tagMatches = candidateTags.filter(t => profileTags.includes(t)).length;
     tagScore = tagMatches > 0 ? Math.min(tagMatches * 0.3, 1.0) : 0;
+    
+    // Add strong boost if adapter was hinted in user input
+    const adapterHintBoost = hasAdapterHint ? 0.3 : 0;
+    tagScore = Math.min(tagScore + adapterHintBoost, 1.0);
     
     // Final score calculation with high-confidence LLM boost
     let finalScore;
@@ -841,6 +944,11 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
       );
     }
     
+    // Apply additional boost for adapter hint (outside weighted formula)
+    if (hasAdapterHint) {
+      finalScore = Math.min(finalScore + 0.15, 1.0);
+    }
+    
     scored.push({
       ...candidate,
       confidence: finalScore,
@@ -851,7 +959,8 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
         tags: tagScore
       },
       highConfidenceLLM: llmScore >= highConfidenceThreshold,
-      safeCapability: isSafe
+      safeCapability: isSafe,
+      adapterHint: hasAdapterHint
     });
   }
   

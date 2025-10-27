@@ -122,6 +122,7 @@ adapters:
     type: "openwrt"
     path: "./instances/openwrt/kidsweb"
     tags: ["intranet", "router", "kids", "main-network"]
+    aliases: ["kids", "detská", "detska"]  # Alternative names in user input
     capabilities:
       inherit: true
       disables: []
@@ -132,6 +133,7 @@ adapters:
     type: "openwrt"
     path: "./instances/openwrt/standardweb"
     tags: ["intranet", "router", "standard"]
+    aliases: ["standard", "štandardná", "standardna"]  # Alternative names
     capabilities:
       inherit: true
       disables: []
