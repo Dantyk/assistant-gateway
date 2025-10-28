@@ -41,7 +41,6 @@ console.log('✅ OPENAI_API_KEY configured');
 // Check configuration files
 const configPaths = [
   './config/assistant.yaml',
-  './prompts/system_prompt.md',
   './config/instances/global_notes.yaml',
   './data/instances/notes.db'
 ];
