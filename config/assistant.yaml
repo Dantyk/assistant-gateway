@@ -124,9 +124,40 @@ adapters:
     tags: ["intranet", "router", "kids", "main-network"]
     aliases: ["kids", "detská", "detska"]  # Alternative names in user input
     capabilities:
-      inherit: true
+      inherit: true  # Inherit BASE_CAPABILITIES from openwrt plugin
       disables: []
-      extras: []
+      extras:  # Kidsweb-specific capabilities (HTTP + SSH kids operations)
+        # HTTP kids_* operations
+        - id: "kids.report"
+          category: "monitoring"
+          description: "Get kids internet usage report (top domains, times)"
+          operation: "kids_report"
+          examples: ["štatistiky", "report", "top domény", "používanie internetu", "najnavštevovanejšie"]
+          tags: ["kids", "monitoring", "stats"]
+        - id: "kids.report_ip"
+          category: "monitoring"
+          description: "Get detailed report for specific IP address"
+          operation: "kids_report_ip"
+          examples: ["štatistiky pre zariadenie", "report pre IP"]
+          tags: ["kids", "monitoring", "device"]
+        - id: "kids.set_limit"
+          category: "quota"
+          description: "Set time limit (in minutes) for IP address"
+          operation: "kids_set_limit"
+          examples: ["nastav limit", "časový limit", "obmedzenie času"]
+          tags: ["kids", "quota", "limit"]
+        - id: "kids.block"
+          category: "access"
+          description: "Block internet access for IP address"
+          operation: "kids_block"
+          examples: ["zablokuj zariadenie", "zakáž prístup"]
+          tags: ["kids", "block", "access"]
+        - id: "kids.unblock"
+          category: "access"
+          description: "Unblock internet access for IP address"
+          operation: "kids_unblock"
+          examples: ["odblokuj zariadenie", "povoľ prístup"]
+          tags: ["kids", "unblock", "access"]
   
   - id: "standardweb"
     label: "Štandardná sieť"  # Friendly label for UI/disambiguation
