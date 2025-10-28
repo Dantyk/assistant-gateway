@@ -38,7 +38,7 @@ export const BASE_CAPABILITIES = [
   {
     id: 'note.set',
     description: 'Save or update note',
-    examples: ['ulož', 'zapamätaj', 'save', 'remember', 'zaznamenaj', 'store'],
+    examples: ['ulož', 'zapamätaj', 'zapíš', 'zapiš', 'save', 'remember', 'zaznamenaj', 'store'],
     operation: 'note_set',
     params: { required: ['key', 'value'] }
   },
