@@ -243,57 +243,78 @@ async function runOneDomain({ userInput, domainName, instances, profileStack }) 
                         userInput.toLowerCase().includes('note') ||
                         userInput.toLowerCase().includes('zoznam');
   
-  // 1) prvé kolo – model si vyžiada tool-cally
-  const r1 = await openai.chat.completions.create({
-    model,
-    messages,
-    tools,
-    tool_choice: needsToolCall ? 'required' : 'auto',
-    temperature: serverCfg.temperature ?? 0.2
-  });
-  const m1 = r1.choices?.[0]?.message;
-  if (!m1) return '';
-
-  messages.push(m1);
-
-  // 2) odošli výsledky nástrojov
-  const calls = m1.tool_calls || [];
+  // Multi-turn tool execution loop
+  // Keep calling tools until AI returns final answer (no more tool calls)
+  const maxIterations = 10; // Safety limit to prevent infinite loops
+  let iteration = 0;
+  let finalAnswer = null;
   
-  if (calls.length) {
-    console.log(`\n🔧 [TOOL CALLS] AI made ${calls.length} tool call(s):`);
+  while (iteration < maxIterations) {
+    iteration++;
+    console.log(`\n🔄 [TOOL LOOP] Iteration ${iteration}/${maxIterations}`);
+    
+    // Call AI with current message history
+    const response = await openai.chat.completions.create({
+      model,
+      messages,
+      tools,
+      tool_choice: (iteration === 1 && needsToolCall) ? 'required' : 'auto',
+      temperature: serverCfg.temperature ?? 0.2
+    });
+    
+    const message = response.choices?.[0]?.message;
+    if (!message) {
+      console.log(`⚠️  [TOOL LOOP] No message from AI, stopping`);
+      break;
+    }
+    
+    messages.push(message);
+    
+    // Check if AI returned tool calls
+    const calls = message.tool_calls || [];
+    
+    if (calls.length === 0) {
+      // No more tool calls - AI has final answer
+      console.log(`✅ [TOOL LOOP] AI finished (no more tool calls), returning final answer`);
+      finalAnswer = message.content || '';
+      break;
+    }
+    
+    // Execute tool calls
+    console.log(`🔧 [TOOL CALLS] AI made ${calls.length} tool call(s):`);
     for (const tc of calls) {
       if (tc.type !== 'function' || tc.function?.name !== 'call_tool') continue;
       let args = {};
       try { args = JSON.parse(tc.function.arguments || '{}'); } catch {}
-      // očakávame tvar: { plugin, instance, op, args }
+      
       console.log(`  📞 call_tool(plugin="${args.plugin}", instance="${args.instance}", op="${args.op}", args=${JSON.stringify(args.args || {})})`);
       const out = await dispatchToolCall(args, cfg);
+      
       if (out.ok) {
         console.log(`  ✅ Result: OK`);
       } else {
         console.log(`  ❌ Result: ERROR - ${out.error}`);
         if (out.hint) console.log(`     💡 Hint: ${out.hint}`);
       }
+      
       messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(out) });
     }
-    console.log('');
-
-    // 3) finálne kolo – model s odpoveďou
-    const r2 = await openai.chat.completions.create({
-      model,
-      messages,
-      temperature: serverCfg.temperature ?? 0.2
-    });
-    return r2.choices?.[0]?.message?.content || '';
+    
+    // Continue loop - AI will process tool results and either call more tools or return final answer
   }
-
-  // Model nepoužil tools - pre Notes operácie to je chyba
-  if (needsToolCall) {
+  
+  // Safety check: reached max iterations
+  if (iteration >= maxIterations) {
+    console.log(`⚠️  [TOOL LOOP] Reached max iterations (${maxIterations}), stopping`);
+    return finalAnswer || 'Dosiahli sme maximálny počet pokusov. Prosím skúste otázku preformulovať.';
+  }
+  
+  // Model nepoužil tools na prvom kole - pre Notes operácie to je chyba
+  if (iteration === 1 && needsToolCall && !finalAnswer) {
     return 'Chyba: Model nepoužil potrebné nástroje pre zobrazenie poznámok. Skúste znova.';
   }
-
-  // bez toolov – priamo odpovedal
-  return m1.content || '';
+  
+  return finalAnswer || '';
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
