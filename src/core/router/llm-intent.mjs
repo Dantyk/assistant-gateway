@@ -29,6 +29,13 @@ export async function classifyIntent({ input, actor, role, profileStack, registr
     // Build compact capability catalogue
     const catalogue = buildCapabilityCatalogue(registry, llmConfig);
     
+    // Debug: log catalogue to see what LLM gets
+    console.log(`[LLM-Intent] Catalogue size: ${catalogue.length} capabilities`);
+    const noteSetCap = catalogue.find(c => c.id === 'note.set');
+    if (noteSetCap) {
+      console.log(`[LLM-Intent] note.set examples:`, noteSetCap.examples);
+    }
+    
     // System prompt: explain the gateway, provide JSON schema
     const systemPrompt = buildSystemPrompt(catalogue);
     
