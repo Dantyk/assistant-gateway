@@ -155,7 +155,7 @@ ${catalogueText}
 **Your task:**
 Analyze the user input and return a JSON object with:
 1. "intents": array of detected intents, each with:
-   - "capabilityId": one of the capability IDs above
+   - "capabilityId": EXACTLY one of the capability IDs from the list above (e.g., "kids.report", "lights.set")
    - "confidence": 0.0 to 1.0 (how confident you are)
    - "adapterHints": optional array of adapter IDs if you can infer preference
    - "args": optional object with extracted parameters (e.g., {"room": "obývačka", "state": "on"})
@@ -169,8 +169,10 @@ Analyze the user input and return a JSON object with:
    
 3. "clarify": object with "question" and "options" array if input is ambiguous, or null
 
-**Rules:**
+**CRITICAL RULES:**
 - Return ONLY valid JSON, no explanations
+- capabilityId MUST be EXACTLY one of the IDs from the available capabilities list above
+- DO NOT invent new capability IDs - only use the exact IDs provided
 - If no capability matches, return empty intents array
 - Confidence should reflect match quality (exact match = 0.9+, fuzzy = 0.5-0.8, weak = 0.3-0.5)
 - For greetings/smalltalk, set intents to empty array
