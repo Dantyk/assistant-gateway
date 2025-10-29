@@ -442,6 +442,372 @@ export async function getLastProfileId(actor, notesPlugin) {
   return null;
 }
 
+// ============================================================================
+// OVERLAY PROFILES
+// ============================================================================
+
+/**
+ * Resolve overlay stack with activation by keywords/regex and TTL enforcement
+ * 
+ * @param {string} actor - User actor/ID
+ * @param {string} userInput - User input text
+ * @param {Object} cfg - Global config
+ * @param {Object} notesPlugin - Notes plugin
+ * @returns {Promise<Array>} Array of active overlay profile objects
+ */
+export async function resolveOverlayStack(actor, userInput, cfg, notesPlugin) {
+  if (!actor || !notesPlugin) return [];
+  
+  const profiles = cfg.profiles || [];
+  const overlayProfiles = profiles.filter(p => p.type === 'overlay');
+  
+  if (overlayProfiles.length === 0) {
+    return [];
+  }
+  
+  // 1. Load current active overlays from notes
+  let activeState = await loadActiveOverlays(actor, notesPlugin);
+  const now = Date.now();
+  
+  // 2. Expire overlays by TTL
+  activeState.overlays = activeState.overlays.filter(item => {
+    const profile = overlayProfiles.find(p => p.id === item.id);
+    if (!profile) return false;
+    
+    const ttl = profile.overlay?.ttl_seconds || 900;
+    const elapsed = Math.floor((now - item.startedAt) / 1000);
+    
+    if (elapsed >= ttl) {
+      console.log(`[overlay] Expired overlay "${item.id}" (${elapsed}s >= ${ttl}s TTL)`);
+      return false;
+    }
+    
+    return true;
+  });
+  
+  // 3. Detect "end_keywords" in userInput -> remove those overlays
+  const inputLower = userInput.toLowerCase();
+  const toRemove = new Set();
+  
+  for (const item of activeState.overlays) {
+    const profile = overlayProfiles.find(p => p.id === item.id);
+    if (!profile) continue;
+    
+    const endKeywords = profile.overlay?.end_keywords || [];
+    for (const kw of endKeywords) {
+      if (inputLower.includes(kw.toLowerCase())) {
+        console.log(`[overlay] End keyword "${kw}" detected, removing overlay "${item.id}"`);
+        toRemove.add(item.id);
+        break;
+      }
+    }
+  }
+  
+  activeState.overlays = activeState.overlays.filter(item => !toRemove.has(item.id));
+  
+  // 4. Detect new overlays by "auto_activate" (keywords/regex) + aliases
+  const toActivate = new Set();
+  
+  for (const profile of overlayProfiles) {
+    // Skip if already active
+    if (activeState.overlays.some(item => item.id === profile.id)) {
+      continue;
+    }
+    
+    const autoActivate = profile.overlay?.auto_activate || [];
+    const aliases = profile.overlay?.aliases || [];
+    
+    let matched = false;
+    
+    // Check aliases first (simple substring match)
+    for (const alias of aliases) {
+      if (inputLower.includes(alias.toLowerCase())) {
+        console.log(`[overlay] Alias "${alias}" detected, activating overlay "${profile.id}"`);
+        matched = true;
+        break;
+      }
+    }
+    
+    // Check auto_activate rules
+    if (!matched) {
+      for (const rule of autoActivate) {
+        // Keywords rule
+        if (rule.keywords) {
+          const hasKeyword = rule.keywords.some(kw => 
+            inputLower.includes(kw.toLowerCase())
+          );
+          if (hasKeyword) {
+            console.log(`[overlay] Auto-activate keyword matched, activating overlay "${profile.id}"`);
+            matched = true;
+            break;
+          }
+        }
+        
+        // Regex rule
+        if (rule.regex) {
+          try {
+            const regex = new RegExp(rule.regex, 'i');
+            if (regex.test(userInput)) {
+              console.log(`[overlay] Auto-activate regex matched, activating overlay "${profile.id}"`);
+              matched = true;
+              break;
+            }
+          } catch (error) {
+            console.warn(`[overlay] Invalid regex in profile "${profile.id}":`, error.message);
+          }
+        }
+      }
+    }
+    
+    if (matched) {
+      toActivate.add(profile.id);
+    }
+  }
+  
+  // 5. Add newly activated overlays (append to end)
+  for (const id of toActivate) {
+    const profile = overlayProfiles.find(p => p.id === id);
+    if (!profile) continue;
+    
+    const scope = profile.overlay?.scope || 'session';
+    const ttl = profile.overlay?.ttl_seconds || 900;
+    
+    activeState.overlays.push({
+      id,
+      startedAt: now,
+      ttl,
+      scope
+    });
+  }
+  
+  // 6. Persist updated state back to notes
+  activeState.updatedAt = now;
+  await saveActiveOverlays(actor, activeState, notesPlugin);
+  
+  // 7. Return array of overlay profile objects (in activation order)
+  const result = [];
+  for (const item of activeState.overlays) {
+    const profile = overlayProfiles.find(p => p.id === item.id);
+    if (profile) {
+      // Attach TTL info for telemetry
+      const ttl = profile.overlay?.ttl_seconds || 900;
+      const elapsed = Math.floor((now - item.startedAt) / 1000);
+      result.push({
+        ...profile,
+        _ttlRemaining: Math.max(0, ttl - elapsed)
+      });
+    }
+  }
+  
+  console.log(`[overlay] Active overlays: [${result.map(p => p.id).join(', ')}]`);
+  return result;
+}
+
+/**
+ * Activate overlay manually
+ * 
+ * @param {string} actor - User actor/ID
+ * @param {string} overlayId - Overlay profile ID or alias
+ * @param {Object} cfg - Global config
+ * @param {Object} notesPlugin - Notes plugin
+ * @returns {Promise<boolean>} True if activated
+ */
+export async function activateOverlay(actor, overlayId, cfg, notesPlugin) {
+  if (!actor || !overlayId || !notesPlugin) return false;
+  
+  const profiles = cfg.profiles || [];
+  
+  // Find overlay by ID or alias
+  const overlay = profiles.find(p => {
+    if (p.type !== 'overlay') return false;
+    if (p.id === overlayId) return true;
+    
+    const aliases = p.overlay?.aliases || [];
+    return aliases.some(a => a.toLowerCase() === overlayId.toLowerCase());
+  });
+  
+  if (!overlay) {
+    console.warn(`[overlay] Unknown overlay ID or alias: "${overlayId}"`);
+    return false;
+  }
+  
+  // Load current state
+  const state = await loadActiveOverlays(actor, notesPlugin);
+  
+  // Check if already active
+  if (state.overlays.some(item => item.id === overlay.id)) {
+    console.log(`[overlay] Overlay "${overlay.id}" already active`);
+    return true;
+  }
+  
+  // Add overlay
+  const now = Date.now();
+  const ttl = overlay.overlay?.ttl_seconds || 900;
+  const scope = overlay.overlay?.scope || 'session';
+  
+  state.overlays.push({
+    id: overlay.id,
+    startedAt: now,
+    ttl,
+    scope
+  });
+  
+  state.updatedAt = now;
+  await saveActiveOverlays(actor, state, notesPlugin);
+  
+  console.log(`[overlay] Activated overlay "${overlay.id}" (TTL: ${ttl}s)`);
+  return true;
+}
+
+/**
+ * Deactivate overlay manually
+ * 
+ * @param {string} actor - User actor/ID
+ * @param {string} overlayId - Overlay profile ID or alias
+ * @param {Object} cfg - Global config
+ * @param {Object} notesPlugin - Notes plugin
+ * @returns {Promise<boolean>} True if deactivated
+ */
+export async function deactivateOverlay(actor, overlayId, cfg, notesPlugin) {
+  if (!actor || !overlayId || !notesPlugin) return false;
+  
+  const profiles = cfg.profiles || [];
+  
+  // Find overlay by ID or alias
+  const overlay = profiles.find(p => {
+    if (p.type !== 'overlay') return false;
+    if (p.id === overlayId) return true;
+    
+    const aliases = p.overlay?.aliases || [];
+    return aliases.some(a => a.toLowerCase() === overlayId.toLowerCase());
+  });
+  
+  if (!overlay) {
+    console.warn(`[overlay] Unknown overlay ID or alias: "${overlayId}"`);
+    return false;
+  }
+  
+  // Load current state
+  const state = await loadActiveOverlays(actor, notesPlugin);
+  
+  // Remove overlay
+  const initialLength = state.overlays.length;
+  state.overlays = state.overlays.filter(item => item.id !== overlay.id);
+  
+  if (state.overlays.length === initialLength) {
+    console.log(`[overlay] Overlay "${overlay.id}" was not active`);
+    return false;
+  }
+  
+  state.updatedAt = Date.now();
+  await saveActiveOverlays(actor, state, notesPlugin);
+  
+  console.log(`[overlay] Deactivated overlay "${overlay.id}"`);
+  return true;
+}
+
+/**
+ * Clear all active overlays
+ * 
+ * @param {string} actor - User actor/ID
+ * @param {Object} notesPlugin - Notes plugin
+ * @returns {Promise<number>} Number of overlays cleared
+ */
+export async function clearOverlays(actor, notesPlugin) {
+  if (!actor || !notesPlugin) return 0;
+  
+  const state = await loadActiveOverlays(actor, notesPlugin);
+  const count = state.overlays.length;
+  
+  if (count === 0) {
+    console.log(`[overlay] No active overlays to clear`);
+    return 0;
+  }
+  
+  state.overlays = [];
+  state.updatedAt = Date.now();
+  await saveActiveOverlays(actor, state, notesPlugin);
+  
+  console.log(`[overlay] Cleared ${count} active overlays`);
+  return count;
+}
+
+/**
+ * Get active overlays (without processing)
+ * 
+ * @param {string} actor - User actor/ID
+ * @param {Object} notesPlugin - Notes plugin
+ * @returns {Promise<Array>} Array of { id, startedAt, ttl, scope }
+ */
+export async function getActiveOverlays(actor, notesPlugin) {
+  if (!actor || !notesPlugin) return [];
+  
+  const state = await loadActiveOverlays(actor, notesPlugin);
+  return state.overlays || [];
+}
+
+/**
+ * Load active overlays state from notes
+ * 
+ * @param {string} actor - User actor/ID
+ * @param {Object} notesPlugin - Notes plugin
+ * @returns {Promise<Object>} State object { overlays: [], updatedAt: number }
+ */
+async function loadActiveOverlays(actor, notesPlugin) {
+  const key = `profile.${actor}.overlay.active`;
+  
+  try {
+    if (notesPlugin.operations?.note_get) {
+      const result = await notesPlugin.operations.note_get({ key });
+      if (result && result.value) {
+        // Parse if stored as JSON string
+        const value = typeof result.value === 'string' 
+          ? JSON.parse(result.value) 
+          : result.value;
+        
+        return {
+          overlays: value.overlays || [],
+          updatedAt: value.updatedAt || Date.now()
+        };
+      }
+    }
+  } catch (error) {
+    console.warn(`[overlay] Failed to load active overlays for ${actor}:`, error.message);
+  }
+  
+  // Default empty state
+  return {
+    overlays: [],
+    updatedAt: Date.now()
+  };
+}
+
+/**
+ * Save active overlays state to notes
+ * 
+ * @param {string} actor - User actor/ID
+ * @param {Object} state - State object { overlays: [], updatedAt: number }
+ * @param {Object} notesPlugin - Notes plugin
+ */
+async function saveActiveOverlays(actor, state, notesPlugin) {
+  const key = `profile.${actor}.overlay.active`;
+  
+  try {
+    if (notesPlugin.operations?.note_set) {
+      await notesPlugin.operations.note_set({
+        key,
+        value: JSON.stringify(state),
+        metadata: { 
+          updated_at: new Date().toISOString(),
+          overlay_count: state.overlays.length
+        }
+      });
+    }
+  } catch (error) {
+    console.warn(`[overlay] Failed to save active overlays for ${actor}:`, error.message);
+  }
+}
+
 export {
   resolveProfileStack as default
 };
