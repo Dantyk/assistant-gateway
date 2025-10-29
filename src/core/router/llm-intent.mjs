@@ -63,6 +63,9 @@ export async function classifyIntent({ input, actor, role, profileStack, registr
     const responseText = completion.choices[0]?.message?.content || '{}';
     const latency = Date.now() - startTime;
     
+    // DEBUG: Log raw LLM response
+    console.log(`[LLM-Intent] Raw response for "${input}":`, responseText);
+    
     // Track metrics
     metrics.plannerLlmCalls.inc({ status: 'success' });
     metrics.plannerLlmLatency.observe({}, latency);
@@ -87,6 +90,9 @@ export async function classifyIntent({ input, actor, role, profileStack, registr
       smalltalk: result.smalltalk || null,
       clarify: result.clarify || null
     };
+    
+    // DEBUG: Log normalized result
+    console.log(`[LLM-Intent] Normalized result:`, JSON.stringify(normalized, null, 2));
     
     // Log PII-safe telemetry
     logger.debug('LLM intent classified', {
