@@ -768,12 +768,30 @@ app.get(['/api/whoami', '/assistant/api/whoami'], async (req, res) => {
     // Resolve role
     const role = await resolveUserRole({ actor, req, notesPlugin }, cfg.auth);
     
+    // Get active overlays
+    const { getActiveOverlays } = await import('./core/router/profile-resolver.mjs');
+    const activeOverlays = await getActiveOverlays(actor, notesPlugin);
+    
+    // Enrich with TTL remaining
+    const now = Date.now();
+    const overlaysWithTTL = activeOverlays.map(item => {
+      const elapsed = Math.floor((now - item.startedAt) / 1000);
+      const remaining = Math.max(0, item.ttl - elapsed);
+      return {
+        id: item.id,
+        scope: item.scope,
+        ttlRemaining: remaining,
+        startedAt: new Date(item.startedAt).toISOString()
+      };
+    });
+    
     return res.json({
       user: actor,
       role: role,
       ip: clientIp,
       authMethod: authMethod,
-      requiresLogin: authMethod === 'unknown'
+      requiresLogin: authMethod === 'unknown',
+      activeOverlays: overlaysWithTTL
     });
   } catch (e) {
     logger.error('whoami endpoint failed', {
