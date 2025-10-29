@@ -668,6 +668,8 @@ async function buildRegistryFromAdapters(cfg) {
   const adapters = cfg.adapters || [];
   const registry = [];
   
+  console.log(`[buildRegistry] Processing ${adapters.length} adapters:`, adapters.map(a => `${a.id} (${a.type || a.plugin})`).join(', '));
+  
   for (const adapter of adapters) {
     try {
       const adapterId = adapter.id;
