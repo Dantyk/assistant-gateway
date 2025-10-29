@@ -110,7 +110,11 @@ async function plan({ text, intent, user, context }) {
   const role = context.role || 'guest';
   const startTime = Date.now();
   
-  // Step 1: Resolve profile stack (needed for LLM catalogue filtering)
+  // Step 1: Resolve overlay stack (contextual layers)
+  const { resolveOverlayStack } = await import('./profile-resolver.mjs');
+  const overlays = await resolveOverlayStack(user, text, cfg, context.notesPlugin);
+  
+  // Step 2: Resolve profile stack (needed for LLM catalogue filtering)
   let profileStack = await resolveProfileStack({ text, user, context });
   
   // Guarantee valid profileStack with global fallback
@@ -127,6 +131,9 @@ async function plan({ text, intent, user, context }) {
     };
     logger.warn('Profile stack was falsy, rebuilt with global fallback', { user, text: text.substring(0, 50) });
   }
+  
+  // Add overlays to profile stack
+  profileStack.overlays = overlays;
 
   // Step 2: LLM Intent Classification (if enabled)
   const llmConfig = cfg.planner?.llm || {};
@@ -1085,10 +1092,21 @@ async function scoreCandidates(candidates, text, profileStack, cfg) {
     // 2. Keyword matching
     keywordScore = calculateKeywordMatch(text, candidate.capability.examples || []);
     
-    // 3. Tag affinity (overlap between adapter tags and profile tags)
-    tagAffinityScore = calculateTagAffinity(candidate.tags, candidate.profileTags);
+    // 3. Tag affinity (overlay-aware layered scoring)
+    tagAffinityScore = scoreTagAffinity(candidate.tags, profileStack);
     
-    // 4. Lexicon matching (for openhab - check if text mentions room/device names)
+    // 4. Overlay boost: if candidate matches any overlay prefer_tags, +0.2 boost
+    let overlayBoost = 0;
+    const overlays = profileStack.overlays || [];
+    for (const overlay of overlays) {
+      const overlayTags = overlay.prefer_tags || [];
+      if (candidate.tags.some(tag => overlayTags.includes(tag))) {
+        overlayBoost = 0.2;
+        break;
+      }
+    }
+    
+    // 5. Lexicon matching (for openhab - check if text mentions room/device names)
     if (candidate.pluginType === 'openhab') {
       lexiconScore = await calculateLexiconMatch(text, candidate.adapterId, candidate.config);
     }
@@ -1106,7 +1124,8 @@ async function scoreCandidates(candidates, text, profileStack, cfg) {
       semanticScore * normalizedWeights.semantic +
       keywordScore * normalizedWeights.keyword +
       tagAffinityScore * normalizedWeights.tags +
-      lexiconScore * normalizedWeights.lexicon
+      lexiconScore * normalizedWeights.lexicon +
+      overlayBoost  // Add overlay boost directly
     );
     
     scored.push({
@@ -1116,6 +1135,7 @@ async function scoreCandidates(candidates, text, profileStack, cfg) {
         keyword: keywordScore,
         tagAffinity: tagAffinityScore,
         lexicon: lexiconScore,
+        overlayBoost: overlayBoost,
         final: finalScore
       },
       confidence: finalScore
@@ -1154,7 +1174,64 @@ function calculateKeywordMatch(text, examples) {
 }
 
 /**
- * Calculate tag affinity (Jaccard similarity)
+ * Calculate tag affinity with overlay-aware layered scoring
+ * Overlays get highest weight (1.0), primary (0.6), global (0.3)
+ * 
+ * @param {Array<string>} adapterTags - Tags from adapter
+ * @param {Object} profileStack - Profile stack with overlays, primary, global
+ * @returns {number} - Weighted tag affinity score [0, 1]
+ */
+function scoreTagAffinity(adapterTags, profileStack) {
+  if (!adapterTags || adapterTags.length === 0) return 0;
+  
+  const overlays = profileStack.overlays || [];
+  const primary = profileStack.primary;
+  const global = profileStack.global;
+  
+  // Build layered tag sets with weights
+  const layers = [];
+  
+  // Overlays: weight 1.0 (highest priority)
+  for (const overlay of overlays) {
+    const tags = overlay.prefer_tags || [];
+    if (tags.length > 0) {
+      layers.push({ tags, weight: 1.0, name: `overlay:${overlay.id}` });
+    }
+  }
+  
+  // Primary: weight 0.6
+  if (primary && primary.prefer_tags && primary.prefer_tags.length > 0) {
+    layers.push({ tags: primary.prefer_tags, weight: 0.6, name: `primary:${primary.id}` });
+  }
+  
+  // Global: weight 0.3 (lowest priority)
+  if (global && global.prefer_tags && global.prefer_tags.length > 0) {
+    layers.push({ tags: global.prefer_tags, weight: 0.3, name: `global:${global.id}` });
+  }
+  
+  if (layers.length === 0) return 0.5; // Neutral if no tags
+  
+  // Calculate weighted Jaccard similarity per layer, take max
+  let maxScore = 0;
+  
+  for (const layer of layers) {
+    const intersection = adapterTags.filter(tag => layer.tags.includes(tag));
+    if (intersection.length === 0) continue;
+    
+    const union = [...new Set([...adapterTags, ...layer.tags])];
+    const jaccard = intersection.length / union.length;
+    const weightedScore = jaccard * layer.weight;
+    
+    if (weightedScore > maxScore) {
+      maxScore = weightedScore;
+    }
+  }
+  
+  return maxScore;
+}
+
+/**
+ * Calculate tag affinity (Jaccard similarity) - legacy for backward compat
  */
 function calculateTagAffinity(adapterTags, profileTags) {
   if (!profileTags || profileTags.length === 0) return 0.5; // neutral
@@ -1348,9 +1425,15 @@ function logPlannerDecision({
       blocked: c.blocked || false
     })),
     profileStack: profileStack ? {
+      overlays: (profileStack.overlays || []).map(o => ({
+        id: o.id,
+        ttlRemaining: o._ttlRemaining || 0
+      })),
       primary: profileStack.primary,
       global: profileStack.global
     } : null,
+    overlayCount: (profileStack?.overlays || []).length,
+    overlayIds: (profileStack?.overlays || []).map(o => o.id),
     profileSource: profileSource || (profileStack?.primary?.id === 'global' ? 'default' : 'unknown'),
     profileInferred: profileInferred,
     finalPrimaryProfileId: profileStack?.primary?.id || 'global',
