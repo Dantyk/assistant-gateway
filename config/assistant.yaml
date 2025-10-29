@@ -45,6 +45,18 @@ auth:
 # Adapters (replaces instances in new architecture)
 # Each adapter provides specific capabilities
 adapters:
+  # IMPORTANT: global_notes must be FIRST to ensure notes.* capabilities
+  # are included in the first 40 capabilities for LLM Intent classification
+  - id: "global_notes"
+    label: "Poznámky"  # Friendly label for UI/disambiguation
+    type: "notes"
+    path: "./instances/notes/global_notes"
+    tags: ["notes", "global", "memory"]
+    capabilities:
+      inherit: true
+      disables: []
+      extras: []
+  
   - id: "oh_home"
     label: "Domov"  # Friendly label for UI/disambiguation
     type: "openhab"
@@ -113,16 +125,6 @@ adapters:
     path: "./instances/openwrt/standardweb"
     tags: ["intranet", "router", "standard"]
     aliases: ["standard", "štandardná", "standardna"]  # Alternative names
-    capabilities:
-      inherit: true
-      disables: []
-      extras: []
-  
-  - id: "global_notes"
-    label: "Poznámky"  # Friendly label for UI/disambiguation
-    type: "notes"
-    path: "./instances/notes/global_notes"
-    tags: ["notes", "global", "memory"]
     capabilities:
       inherit: true
       disables: []
