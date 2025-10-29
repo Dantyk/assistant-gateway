@@ -185,7 +185,20 @@ Analyze the user input and return a JSON object with:
 - For greetings/smalltalk, set intents to empty array
 - Be conservative: if unsure, lower confidence or use clarify
 
-**Example output:**
+**CAPABILITY ID FORMAT - CRITICAL:**
+Use EXACT capability IDs from the catalogue. Common mistakes to AVOID:
+- ❌ "list.connected.devices" → ✅ "devices.list"
+- ❌ "device.list" → ✅ "devices.list"
+- ❌ "get.devices" → ✅ "devices.list"
+- ❌ "set.wifi.password" → ✅ "wifi.set"
+- ❌ "lights.turn.on" → ✅ "lights.set"
+- User says "zoznam zariadení" → use "devices.list" (NOT "list.connected.devices")
+- User says "zmeň heslo wifi" → use "wifi.set" (NOT "set.wifi.password")
+- User says "zapni svetlo" → use "lights.set" (NOT "lights.turn.on")
+
+**Example outputs:**
+
+Example 1 - Smart home command:
 {
   "intents": [
     {
@@ -193,6 +206,35 @@ Analyze the user input and return a JSON object with:
       "confidence": 0.85,
       "args": {"room": "obývačka", "state": "on"},
       "profileHint": "smarthome"
+    }
+  ],
+  "smalltalk": null,
+  "clarify": null
+}
+
+Example 2 - Network command (user: "pre kidsweb ukáž zoznam zariadení"):
+{
+  "intents": [
+    {
+      "capabilityId": "devices.list",
+      "confidence": 0.95,
+      "args": {},
+      "adapterHints": ["kidsweb"],
+      "profileHint": "intranet"
+    }
+  ],
+  "smalltalk": null,
+  "clarify": null
+}
+
+Example 3 - WiFi configuration:
+{
+  "intents": [
+    {
+      "capabilityId": "wifi.set",
+      "confidence": 0.9,
+      "args": {"parameter": "password"},
+      "profileHint": "intranet"
     }
   ],
   "smalltalk": null,
