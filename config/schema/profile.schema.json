@@ -5,6 +5,12 @@
   "additionalProperties": false,
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+    "type": { 
+      "type": "string", 
+      "enum": ["standard", "overlay"],
+      "default": "standard",
+      "description": "Profile type: standard (primary/global) or overlay (contextual)"
+    },
     "name": { "type": "string" },
     "prefer_tags": { "type": "array", "items": { "type": "string" }, "default": [] },
     "default_adapter": { "type": "string" },
@@ -24,6 +30,53 @@
         "required_role": { "type": "string" }
       }
     },
-    "fallback_profile": { "type": "string" }
+    "fallback_profile": { "type": "string" },
+    "overlay": {
+      "type": "object",
+      "description": "Overlay profile settings (only for type=overlay)",
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": ["task", "session"],
+          "default": "session",
+          "description": "Overlay lifetime scope"
+        },
+        "ttl_seconds": {
+          "type": "number",
+          "minimum": 60,
+          "maximum": 86400,
+          "default": 900,
+          "description": "Auto-expire overlay after N seconds (default: 15 min)"
+        },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Alternative names for activation commands"
+        },
+        "auto_activate": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "keywords": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "regex": { "type": "string" }
+            }
+          },
+          "description": "Auto-activation triggers (keywords or regex)"
+        },
+        "end_keywords": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Keywords that deactivate this overlay"
+        }
+      }
+    }
   }
 }

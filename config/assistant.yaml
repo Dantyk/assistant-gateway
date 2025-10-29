@@ -156,6 +156,22 @@ profiles:
     acl_hints:
       required_capabilities: ["wifi.*", "dhcp.*", "firewall.*", "device.block", "quota.*"]
     fallback_profile: "global"
+  
+  # Overlay profile example (contextual, auto-activating)
+  - id: "wifi-troubleshooting"
+    type: "overlay"
+    name: "WiFi Troubleshooting Assistant"
+    prefer_tags: ["wifi", "router", "intranet"]
+    prompt_fragments:
+      - "prompts/overlays/wifi-troubleshooting.md"
+    overlay:
+      scope: "session"         # "task" | "session"
+      ttl_seconds: 900         # auto-expire in 15 min
+      aliases: ["wifi help", "wifi pomoc"]
+      auto_activate:
+        - keywords: ["wifi", "heslo", "zmena wifi", "ssid", "wi-fi"]
+        - regex: "(?i)wifi|wi[- ]?fi|heslo.*wifi|ssid"
+      end_keywords: ["koniec wifi", "hotovo wifi", "wifi done"]
 
 # Capability-based ACL (replaces domain-based policies)
 acl:
