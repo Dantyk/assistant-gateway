@@ -239,5 +239,19 @@ Example 3 - WiFi configuration:
   ],
   "smalltalk": null,
   "clarify": null
+}
+
+Example 4 - Notes listing (user: "zoznam poznamok" or "zoznam poznámok"):
+{
+  "intents": [
+    {
+      "capabilityId": "notes.list",
+      "confidence": 0.95,
+      "args": {},
+      "profileHint": "global"
+    }
+  ],
+  "smalltalk": null,
+  "clarify": null
 }`;
 }
