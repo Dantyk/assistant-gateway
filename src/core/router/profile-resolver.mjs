@@ -13,6 +13,25 @@ const profileCache = new ProfileCache({ maxSize: 100, ttl: 15000 });
  */
 
 /**
+ * @typedef {Object} ProfileResolution
+ * @property {Object|null} profile - Resolved profile object
+ * @property {string} source - Resolution source: "explicit"|"adapter_hint"|"llm"|"keyword"|"last"|"default"
+ * @property {number} confidence - Confidence score in [0,1]
+ */
+
+/**
+ * Confidence scores for each resolution source
+ */
+const SOURCE_CONFIDENCE = {
+  explicit: 1.0,      // User explicitly requested profile switch
+  adapter_hint: 0.9,  // Adapter provides strong hint
+  llm: 0.7,           // LLM-based inference
+  keyword: 0.5,       // Keyword/signal matching
+  last: 0.35,         // Last used profile (cached)
+  default: 0.2        // Default/global fallback
+};
+
+/**
  * Get guaranteed profile stack with global fallback
  * Ensures both primary and global are valid profile objects
  * 
@@ -57,6 +76,89 @@ function getProfileStack(primaryProfile, profiles) {
 }
 
 /**
+ * Resolve active profile for user with metadata
+ * Returns { profile, source, confidence }
+ * 
+ * @param {Object} params
+ * @param {string} params.text - User input text
+ * @param {string} params.user - User ID/actor
+ * @param {Object} params.context - Context object { cfg, notesPlugin, ... }
+ * @param {string} [params.adapterHint] - Optional adapter hint for profile inference
+ * @returns {Promise<ProfileResolution>}
+ */
+export async function resolveActiveProfile({ text, user, context, adapterHint = null }) {
+  const cfg = context.cfg || {};
+  const notesPlugin = context.notesPlugin;
+  const profiles = cfg.profiles || [];
+  
+  // 1. Try to load last used profile from notes
+  const lastProfileId = await loadLastProfile(user, notesPlugin, cfg);
+  
+  // 2. Check if user wants to switch profile (explicit keywords)
+  const requestedProfileId = detectProfileFromText(text, cfg);
+  
+  // 3. Determine primary profile with source tracking
+  let primaryProfileId;
+  let source;
+  
+  if (requestedProfileId && requestedProfileId !== lastProfileId) {
+    // User explicitly requested a profile switch
+    primaryProfileId = requestedProfileId;
+    source = 'explicit';
+    // Save for next time
+    await saveLastProfile(user, primaryProfileId, notesPlugin);
+  } else if (adapterHint) {
+    // Adapter provides a hint (e.g., from candidate tags)
+    const adapterProfile = findProfileByAdapter(adapterHint, profiles);
+    if (adapterProfile) {
+      primaryProfileId = adapterProfile.id;
+      source = 'adapter_hint';
+    } else if (lastProfileId) {
+      primaryProfileId = lastProfileId;
+      source = 'last';
+    } else {
+      primaryProfileId = detectProfileFromSignals(text, cfg) || 'global';
+      source = primaryProfileId === 'global' ? 'default' : 'keyword';
+    }
+  } else if (lastProfileId) {
+    // Use cached last profile
+    primaryProfileId = lastProfileId;
+    source = 'last';
+  } else {
+    // Detect from text keywords or fallback to global
+    const detected = detectProfileFromSignals(text, cfg);
+    if (detected) {
+      primaryProfileId = detected;
+      source = 'keyword';
+    } else {
+      primaryProfileId = 'global';
+      source = 'default';
+    }
+  }
+  
+  // 4. Find profile object
+  const profile = profiles.find(p => p.id === primaryProfileId);
+  
+  // 5. Calculate confidence
+  const confidence = SOURCE_CONFIDENCE[source] || 0.2;
+  
+  return {
+    profile: profile || null,
+    source,
+    confidence
+  };
+}
+
+/**
+ * Find profile that declares given adapter as default
+ * @param {string} adapterId - Adapter ID
+ * @param {Array} profiles - All profiles
+ * @returns {Object|null} Matching profile or null
+ */
+function findProfileByAdapter(adapterId, profiles) {
+  return profiles.find(p => p.default_adapter === adapterId) || null;
+}
+/**
  * Resolve profile stack for user
  * Returns [primary, global] with deduplication and cycle prevention
  * 
@@ -68,7 +170,6 @@ function getProfileStack(primaryProfile, profiles) {
  */
 export async function resolveProfileStack({ text, user, context }) {
   const cfg = context.cfg || {};
-  const notesPlugin = context.notesPlugin;
   
   // Check cache first (use user + text hash as key for simplicity)
   const cacheKey = `${user}:${text.substring(0, 50)}`;
@@ -80,33 +181,11 @@ export async function resolveProfileStack({ text, user, context }) {
   
   console.log(`[profile-resolver] Cache MISS for user=${user}`);
   
-  // 1. Try to load last used profile from notes
-  const lastProfile = await loadLastProfile(user, notesPlugin, cfg);
+  // Use resolveActiveProfile to get primary with metadata
+  const { profile: primaryProfile } = await resolveActiveProfile({ text, user, context });
   
-  // 2. Check if user wants to switch profile (explicit keywords)
-  const requestedProfile = detectProfileFromText(text, cfg);
-  
-  // 3. Determine primary profile
-  let primaryProfileId;
-  
-  if (requestedProfile && requestedProfile !== lastProfile) {
-    // User explicitly requested a profile switch
-    primaryProfileId = requestedProfile;
-    // Save for next time
-    await saveLastProfile(user, primaryProfileId, notesPlugin);
-  } else if (lastProfile) {
-    // Use cached last profile
-    primaryProfileId = lastProfile;
-  } else {
-    // Detect from text keywords or fallback to global
-    primaryProfileId = detectProfileFromSignals(text, cfg) || 'global';
-  }
-  
-  // 4. Build profile stack with guaranteed valid fallback
+  // Build profile stack with guaranteed valid fallback
   const profiles = cfg.profiles || [];
-  const primaryProfile = profiles.find(p => p.id === primaryProfileId);
-  
-  // Use helper to guarantee valid stack
   const stack = getProfileStack(primaryProfile, profiles);
   
   // Cache the result
@@ -271,6 +350,96 @@ function mapDomainToProfile(domainName, cfg) {
   );
   
   return fuzzyMatch?.id || null;
+}
+
+/**
+ * Infer profile from candidate adapters when primary profile is unclear
+ * Scores profiles by tag overlap with union of candidate tags
+ * 
+ * @param {Array} candidates - Candidate objects with tags and adapterId
+ * @param {Object} cfg - Global config
+ * @param {string} actor - User actor/ID
+ * @param {string|null} lastProfileId - Last used profile ID (for tie-breaking)
+ * @returns {Object|null} Inferred profile object or null
+ */
+export function inferProfileFromCandidates(candidates, cfg, actor, lastProfileId = null) {
+  if (!candidates || candidates.length === 0) return null;
+  
+  // Build union of adapter tags from candidates
+  const unionTags = new Set();
+  for (const c of candidates) {
+    const tags = c.tags || [];
+    for (const t of tags) {
+      unionTags.add(t);
+    }
+  }
+  
+  console.log(`[profile-resolver] Inferring profile from ${candidates.length} candidates, union tags:`, Array.from(unionTags));
+  
+  // Score each profile (except 'global') by overlap with unionTags
+  let best = null;
+  const profiles = cfg.profiles || [];
+  
+  for (const p of profiles) {
+    if (p.id === 'global') continue; // Skip global profile
+    
+    const profileTags = new Set(p.prefer_tags || []);
+    let overlap = 0;
+    
+    // Count tag overlap
+    for (const t of profileTags) {
+      if (unionTags.has(t)) {
+        overlap++;
+      }
+    }
+    
+    // Tie-breaker: +1 if any candidate contains this profile's default_adapter
+    const hasDefaultAdapter = candidates.some(c => c.adapterId === p.default_adapter);
+    const base = overlap + (hasDefaultAdapter ? 1 : 0);
+    
+    // Prefer user's lastProfileId if scores are tied
+    const tieBoost = (p.id === lastProfileId) ? 0.1 : 0;
+    
+    const score = base + tieBoost;
+    
+    console.log(`[profile-resolver]   Profile "${p.id}": overlap=${overlap}, hasDefaultAdapter=${hasDefaultAdapter}, score=${score}`);
+    
+    if (!best || score > best.score) {
+      best = { profile: p, score };
+    }
+  }
+  
+  if (best && best.score > 0) {
+    console.log(`[profile-resolver] Inferred profile: "${best.profile.id}" (score=${best.score})`);
+    return best.profile;
+  }
+  
+  console.log(`[profile-resolver] No profile inferred (no overlap)`);
+  return null;
+}
+
+/**
+ * Get last used profile ID for actor (for tie-breaking)
+ * 
+ * @param {string} actor - User actor/ID
+ * @param {Object} notesPlugin - Notes plugin with operations
+ * @returns {Promise<string|null>} Last profile ID or null
+ */
+export async function getLastProfileId(actor, notesPlugin) {
+  if (!actor || !notesPlugin) return null;
+  
+  try {
+    const key = `profile.${actor}.last_profile`;
+    
+    if (notesPlugin.operations?.note_get) {
+      const r = await notesPlugin.operations.note_get({ key });
+      return (r && r.value) || null;
+    }
+  } catch (error) {
+    console.warn(`[profile-resolver] Failed to get last profile ID for ${actor}:`, error.message);
+  }
+  
+  return null;
 }
 
 export {
