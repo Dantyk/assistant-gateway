@@ -19,16 +19,25 @@ function abs(base, rel) { return path.resolve(base, rel); }
 export function buildPromptFromProfileStack(cfg, profileStack, instances = []) {
   // Extract profile IDs (handle both object and array formats)
   let profileIds = [];
+  let overlayIds = [];
   
   if (Array.isArray(profileStack)) {
     // Legacy array format: ['smarthome', 'global']
     profileIds = profileStack;
   } else if (profileStack && typeof profileStack === 'object') {
-    // New object format: {primary: {id, ...}, global: {id, ...}}
+    // New object format: {overlays: [...], primary: {id, ...}, global: {id, ...}}
+    const overlays = profileStack.overlays || [];
     const primary = profileStack.primary;
     const global = profileStack.global;
     
-    // Extract ID strings from profile objects
+    // Extract overlay IDs first (highest priority)
+    for (const overlay of overlays) {
+      if (overlay && overlay.id) {
+        overlayIds.push(overlay.id);
+      }
+    }
+    
+    // Extract primary/global IDs
     if (primary && primary.id) {
       profileIds.push(primary.id);
     }
@@ -39,9 +48,50 @@ export function buildPromptFromProfileStack(cfg, profileStack, instances = []) {
   }
   
   const fragments = [];
+  const fragmentPaths = new Set(); // Track paths to avoid duplicates
+  const fragmentHeadings = new Set(); // Track first heading to avoid duplicates
   const root = process.cwd();
   
-  // Load profile prompts (primary → global)
+  // Helper to extract first heading from markdown
+  function getFirstHeading(content) {
+    const match = content.match(/^#\s+(.+)$/m);
+    return match ? match[1].trim() : null;
+  }
+  
+  // 1. Load overlay prompts first (highest priority)
+  for (const overlayId of overlayIds) {
+    if (!overlayId || typeof overlayId !== 'string') {
+      console.warn(`[prompt-builder] Skipping invalid overlay ID:`, overlayId);
+      continue;
+    }
+    
+    // Load from prompts/overlays/
+    const overlayPath = abs(root, `prompts/overlays/${overlayId}.md`);
+    const content = read(overlayPath).trim();
+    
+    if (content) {
+      // Check for duplicate path
+      if (fragmentPaths.has(overlayPath)) {
+        continue;
+      }
+      
+      // Check for duplicate heading
+      const heading = getFirstHeading(content);
+      if (heading && fragmentHeadings.has(heading)) {
+        console.log(`[prompt-builder] Skipping duplicate overlay by heading: ${heading}`);
+        continue;
+      }
+      
+      fragmentPaths.add(overlayPath);
+      if (heading) fragmentHeadings.add(heading);
+      
+      fragments.push(`<!-- OVERLAY: ${overlayId} -->\n${content}`);
+    } else {
+      console.warn(`[prompt-builder] Overlay prompt not found: ${overlayPath}`);
+    }
+  }
+  
+  // 2. Load profile prompts (primary → global)
   for (const profileId of profileIds) {
     if (!profileId || typeof profileId !== 'string') {
       console.warn(`[prompt-builder] Skipping invalid profile ID:`, profileId);
@@ -53,18 +103,42 @@ export function buildPromptFromProfileStack(cfg, profileStack, instances = []) {
     const content = read(profilePath).trim();
     
     if (content) {
-      fragments.push(content);
+      // Check for duplicate path
+      if (fragmentPaths.has(profilePath)) {
+        continue;
+      }
+      
+      // Check for duplicate heading
+      const heading = getFirstHeading(content);
+      if (heading && fragmentHeadings.has(heading)) {
+        console.log(`[prompt-builder] Skipping duplicate profile by heading: ${heading}`);
+        continue;
+      }
+      
+      fragmentPaths.add(profilePath);
+      if (heading) fragmentHeadings.add(heading);
+      
+      const label = profileId === profileIds[0] ? 'PRIMARY' : 'GLOBAL';
+      fragments.push(`<!-- ${label}: ${profileId} -->\n${content}`);
     } else {
       console.warn(`[prompt-builder] Profile prompt not found: ${profilePath}`);
       console.warn(`[prompt-builder] Legacy prompts/domains/ folder has been removed. Use prompts/profiles/ instead.`);
     }
   }
   
-  // Load instance prompts
+  // 3. Load instance prompts
   for (const instId of instances) {
     const instrFile = abs(root, `prompts/instances/${instId}.md`);
     const md = read(instrFile).trim();
-    if (md) fragments.push(md);
+    if (md) {
+      // Check for duplicate path
+      if (fragmentPaths.has(instrFile)) {
+        continue;
+      }
+      
+      fragmentPaths.add(instrFile);
+      fragments.push(md);
+    }
   }
   
   return fragments.join('\n\n').trim();
