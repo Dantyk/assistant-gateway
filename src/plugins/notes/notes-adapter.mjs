@@ -734,6 +734,6 @@ export async function handle(ctx) {
     return err(e?.message || e);
   } finally {
     try { db.close(); } catch {}
-    try { if (vectorDb) vectorDb.close(); } catch {}
+    // Note: vectorDb is managed as singleton in vector-store.mjs, don't close it here
   }
 }

@@ -35,6 +35,10 @@ export async function classifyIntent({ input, actor, role, profileStack, registr
     if (noteSetCap) {
       console.log(`[LLM-Intent] note.set examples:`, noteSetCap.examples);
     }
+    const notesListCap = catalogue.find(c => c.id === 'notes.list');
+    if (notesListCap) {
+      console.log(`[LLM-Intent] notes.list examples:`, notesListCap.examples);
+    }
     
     // System prompt: explain the gateway, provide JSON schema
     const systemPrompt = buildSystemPrompt(catalogue);
