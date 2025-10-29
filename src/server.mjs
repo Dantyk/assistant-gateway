@@ -348,6 +348,119 @@ async function runOneDomain({ userInput, instances, profileStack, actor }) {
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
+// Overlay Commands
+// ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Parse natural language overlay commands
+ * @param {string} input - User input text
+ * @param {string} actor - User actor/ID
+ * @param {Object} cfg - Configuration
+ * @param {Object} notesPlugin - Notes plugin
+ * @returns {Promise<Object|null>} Command result or null
+ */
+async function parseOverlayCommand(input, actor, cfg, notesPlugin) {
+  if (!input || !actor || !notesPlugin) return null;
+  
+  const inputLower = input.toLowerCase();
+  
+  // Import overlay functions
+  const { 
+    activateOverlay, 
+    deactivateOverlay, 
+    clearOverlays, 
+    getActiveOverlays 
+  } = await import('./core/router/profile-resolver.mjs');
+  
+  // "overlay help"
+  if (/\boverlay\s+help\b/i.test(input)) {
+    return {
+      action: 'help',
+      message: `**Overlay Profile Commands:**
+- \`overlay on <id>\` - Activate overlay (e.g., "overlay on wifi help")
+- \`overlay off <id>\` - Deactivate overlay (e.g., "overlay off wifi help")
+- \`overlay clear\` - Clear all active overlays
+- \`overlay list\` - Show active overlays
+
+Overlays are contextual prompt layers that auto-activate based on keywords and expire after TTL.`
+    };
+  }
+  
+  // "overlay list"
+  if (/\boverlay\s+list\b/i.test(input)) {
+    const active = await getActiveOverlays(actor, notesPlugin);
+    if (active.length === 0) {
+      return {
+        action: 'list',
+        message: 'Žiadne aktívne overlay profily.'
+      };
+    }
+    
+    const list = active.map(item => {
+      const elapsed = Math.floor((Date.now() - item.startedAt) / 1000);
+      const remaining = Math.max(0, item.ttl - elapsed);
+      return `- **${item.id}** (zostáva: ${remaining}s)`;
+    }).join('\n');
+    
+    return {
+      action: 'list',
+      message: `**Aktívne overlay profily:**\n${list}`
+    };
+  }
+  
+  // "overlay on <id|alias>"
+  const onMatch = input.match(/\boverlay\s+on\s+([a-z0-9_-]+(?:\s+[a-z0-9_-]+)*)/i);
+  if (onMatch) {
+    const idOrAlias = onMatch[1].trim();
+    const success = await activateOverlay(actor, idOrAlias, cfg, notesPlugin);
+    
+    if (success) {
+      return {
+        action: 'activate',
+        message: `✅ Overlay profil "${idOrAlias}" aktivovaný.`
+      };
+    } else {
+      return {
+        action: 'error',
+        message: `❌ Neznámy overlay profil: "${idOrAlias}". Použite \`overlay help\` pre zoznam príkazov.`
+      };
+    }
+  }
+  
+  // "overlay off <id|alias>"
+  const offMatch = input.match(/\boverlay\s+off\s+([a-z0-9_-]+(?:\s+[a-z0-9_-]+)*)/i);
+  if (offMatch) {
+    const idOrAlias = offMatch[1].trim();
+    const success = await deactivateOverlay(actor, idOrAlias, cfg, notesPlugin);
+    
+    if (success) {
+      return {
+        action: 'deactivate',
+        message: `✅ Overlay profil "${idOrAlias}" deaktivovaný.`
+      };
+    } else {
+      return {
+        action: 'error',
+        message: `❌ Overlay profil "${idOrAlias}" nie je aktívny alebo neexistuje.`
+      };
+    }
+  }
+  
+  // "overlay clear"
+  if (/\boverlay\s+clear\b/i.test(input)) {
+    const count = await clearOverlays(actor, notesPlugin);
+    return {
+      action: 'clear',
+      message: count > 0 
+        ? `✅ Vymazaných ${count} overlay profilov.` 
+        : 'Žiadne aktívne overlay profily na vymazanie.'
+    };
+  }
+  
+  return null;
+}
+
+// ───────────────────────────────────────────────────────────────────────────────
 // Orchestrácia: výber domén (aj multi-target), výber inštancií, spustenie paralelne
 // ───────────────────────────────────────────────────────────────────────────────
 async function orchestrate(userInput, req) {
@@ -433,6 +546,13 @@ async function orchestrate(userInput, req) {
       }
     }
   };
+  
+  // Check for overlay commands before planning
+  const overlayCommandResult = await parseOverlayCommand(userInput, actor, cfg, notesPlugin);
+  if (overlayCommandResult) {
+    console.log('🎭 [OVERLAY] Command processed:', overlayCommandResult.message);
+    return { action: 'answer', message: overlayCommandResult.message };
+  }
   
   // Use Planner (capability-based routing) - this is now the only path
   console.log('🔀 [ORCHESTRATE] Using capability-based Planner...');
