@@ -6,15 +6,36 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { embeddingService } from '../embedding/embedding-service.mjs';
 
-// Module-scoped initialization flag for singleton pattern
+// Module-scoped singleton for database connection
+let _dbInstance = null;
+let _dbPath = null;
 let _initialized = false;
 
 /**
  * Initialize vector store database with embeddings table
- * Idempotent: skip PRAGMAs if already initialized
+ * Uses singleton pattern to reuse connection for same dbPath
  */
 function initVectorStore(dbPath, dimension = 384, modelName = 'unknown') {
+  // Reuse existing connection if same path
+  if (_dbInstance && _dbPath === dbPath) {
+    try {
+      // Test if connection is still alive
+      _dbInstance.prepare('SELECT 1').get();
+      return _dbInstance;
+    } catch (error) {
+      console.log('[vector-store] Connection closed, reinitializing...');
+      _dbInstance = null;
+      _dbPath = null;
+      _initialized = false;
+    }
+  }
+  
+  // Create new connection
   const db = new Database(dbPath);
+  
+  // Cache singleton
+  _dbInstance = db;
+  _dbPath = dbPath;
   
   // Set performance pragmas only once (idempotent)
   if (!_initialized) {
