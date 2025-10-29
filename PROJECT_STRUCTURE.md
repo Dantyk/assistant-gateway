@@ -3,7 +3,8 @@
 ## Hlavné súbory
 
 ### Konfigurácia
-- `config/assistant.yaml` - hlavná konfigurácia systému (domény, routing, pluginy)
+- `config/assistant.yaml` - hlavná konfigurácia systému (adapters, profiles, ACL, routing)
+- `config/users.yaml` - užívatelia, IP mapovanie, role (RBAC)
 - `compose.yaml` - Docker compose konfigurácia
 - `Dockerfile` - Docker image pre produkciu
 - `package.json` - Node.js závislosti
@@ -14,11 +15,16 @@
 ### Core systém
 - `src/core/loader.mjs` - načítavanie konfigurácie
 - `src/core/exec/dispatcher.mjs` - orchestrácia tool calls, registrácia pluginov
-- `src/core/router/domain-router.mjs` - smerovanie na domény (keyword, regex, semantic)
-- `src/core/router/instance-router.mjs` - smerovanie na inštancie v rámci domény
-- `src/core/prompt/prompt-builder.mjs` - zostavenie promptov pre OpenAI
+- `src/core/router/planner.mjs` - capability-based routing engine (Intent→Capability→ACL→Scoring→Selection)
+- `src/core/router/profile-resolver.mjs` - profile stack resolution s automatic inference
+- `src/core/prompt/prompt-builder.mjs` - zostavenie promptov pre OpenAI s memory fragments
 - `src/core/embedding/embedding-service.mjs` - lokálne embeddings (all-MiniLM-L6-v2)
 - `src/core/vector/vector-store.mjs` - vector database store pre semantic search
+- `src/core/memory/` - conversational memory systém:
+  - `memory-store.mjs` - storage wrapper (8 funkcií)
+  - `memory-summarizer.mjs` - LLM-based summarization
+- `src/core/auth/load-users-config.mjs` - external users config loader
+- `src/router/rbac.mjs` - capability-based ACL enforcement
 
 ### Plugin adaptéry (Generic)
 - `src/plugins/openhab/openhab-adapter.mjs` - OpenHAB REST API wrapper
@@ -62,7 +68,10 @@
 ### Hlavná konfigurácia
 ```
 config/
-  assistant.yaml      # Domény, routing, global settings
+  assistant.yaml      # Domény, routing, adapters, ACL, global settings
+  users.yaml          # User identification, IP mappings, roles (RBAC)
+  USERS_CONFIG.md     # User config documentation
+  README_USERS.md     # Quick reference for users.yaml
   instances/          # Per-instance configs
     kidsweb.yaml      # Kidsweb router config
     standardweb.yaml  # Standard router config
@@ -130,8 +139,16 @@ models/
 ## Dokumentácia
 
 - `README.md` - hlavná dokumentácia projektu
-- `FINAL_ARCHITECTURE.md` - dokumentácia finálnej architektúry
+- `ARCHITECTURE.md` - dokumentácia capability-based architektúry
 - `PROJECT_STRUCTURE.md` - tento súbor - prehľad štruktúry projektu
+- `CHANGELOG.md` - história zmien projektu
+- `docs/` - podrobná dokumentácia:
+  - `PROFILES.md` - profiles & capability-based routing guide
+  - `PROFILES_DESIGN.md` - design specification
+  - `MEMORY_QUICKSTART.md` - memory system quick start
+  - `MEMORY_TESTING.md` - memory testing guide
+  - `CONFIG_SCHEMA.md` - configuration schemas
+  - `MULTI_USER_SCENARIOS.md` - multi-user scenarios
 
 ## Skripty
 
@@ -150,29 +167,36 @@ secrets/              # .env súbory (nie sú v gite)
 
 ## Architektúra
 
-### Plugin vs Inštancia vs Doména
+### Plugin vs Adapter vs Profile
 - **Plugin** = Technológia/komunikačný adaptér (openhab, openwrt, notes)
-- **Inštancia** = Konkrétna konfigurácia pluginu s vlastnými dátami (oh_home, oh_cabin, kidsweb, standardweb)
-- **Doména** = Konverzačná téma spájajúca viacero inštancií do jednej oblasti
+- **Adapter** = Konkrétna konfigurácia pluginu s capabilities a tags (oh_home, oh_cabin, kidsweb, standardweb)
+- **Profile** = Užívateľský kontext s prompt fragments a prefer_tags (smarthome, intranet, global)
+- **Capability** = Čo adaptér vie robiť (lights.set, wifi.password.set, note.get)
 
 ### Príklady
-- **my-smarthome** (doména) = oh_home + oh_cabin (obe openhab)
-- **my-intranet** (doména) = kidsweb + standardweb (obe openwrt)
+- **smarthome** (profile) = oh_home + oh_cabin (prefer_tags: [smarthome, home, cabin])
+- **intranet** (profile) = kidsweb + standardweb (prefer_tags: [intranet, router])
+- **global** (profile) = global_notes (prefer_tags: [notes, global, memory])
 
-### Global Notes
-- `global_notes` je špeciálna systémová služba
-- Automaticky dostupná pre všetky domény
-- Netreba ju pridávať do `domain.plugins`
-- Musí byť definovaná v `plugins` sekcii (dispatcher potrebuje cestu k databáze)
+### Global Notes & Memory
+- `global_notes` je systémová služba dostupná vo všetkých profiloch
+- Poskytuje capabilities: note.get, note.set, notes.search, notes.semantic_search
+- Memory systém ukladá konverzačné eventy s auto-summarization po 50 eventoch
+- Memory fragment sa automaticky pridáva do LLM promptov (summary + recent + semantic matches)
 
-### Routing
-1. **Domain Router** - rozhodne ktorú doménu použiť (keyword, regex, semantic)
-   - my-smarthome: svetlo, teplota, chata, domov
-   - my-intranet: router, deti, internet, sieť
-2. **Instance Router** - v rámci domény vyberie inštanciu
-   - my-smarthome: oh_home (default) vs oh_cabin (ak "chata")
-   - my-intranet: kidsweb (default) vs standardweb
-3. **Dispatcher** - vykoná tool call na správnej inštancii
+### Capability-Based Routing
+1. **Planner** - Intent→Capability→ACL→Scoring→Selection
+   - LLM intent detection + keyword matching → capability (napr. lights.set)
+   - Find adapters s danou capability
+   - ACL filter (role-based permissions s wildcards)
+   - Profile resolution s automatic inference (ak unclear)
+   - Scoring: semantic (0.5) + keyword (0.2) + tags (0.15) + lexicon (0.15)
+   - Selection: auto-execute (confidence ≥ 0.72, delta ≥ 0.10) alebo disambiguate
+2. **Profile Inference** - Automatická detekcia profilu z kandidátov
+   - Spúšťa sa ak confidence < 0.5 alebo source in ['last', 'default']
+   - Tag overlap scoring: počet matching tagov medzi kandidátmi a profilmi
+   - Tie-breakers: +1 pre default_adapter, +0.1 pre lastProfileId
+3. **Dispatcher** - Vykoná tool call na vybranom adaptéri s telemetriou
 
 ### Token management
 Každá inštancia má vlastné tokeny v svojom `config.yaml`:

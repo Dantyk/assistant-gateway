@@ -1,13 +1,13 @@
 # Assistant Gateway - Capability-Based Architecture
 
-## Správna definícia pojmov (NOVÁ ARCHITEKTÚRA)
+## Správna definícia pojmov
 
 ### Plugin (Technológia)
 **Komunikačný adaptér implementujúci protokol**
 - Obsahuje **komunikáciu na interfejsy** (REST API, SSH, SQL)
 - Definuje **BASE_CAPABILITIES** - čo technológia vie robiť
 - Príklady: `openhab`, `openwrt`, `notes`
-- Nachádza sa v `src/plugins/`
+- Nachádza sa v `src/plugins/{plugin_type}/`
 
 ### Adapter (Inštancia)
 **Konkrétna konfigurácia pluginu s capabilities**
@@ -219,23 +219,10 @@ data/
   routing_feedback.jsonl    # Learning feedback (optional)
 ```
 
-## Konfigurácia (NOVÁ ARCHITEKTÚRA)
+## Konfigurácia
 
 ```yaml
 # config/assistant.yaml
-
-# ============================================================================
-# Backward compatibility: map old domain names to new profiles
-# ============================================================================
-_legacy:
-  domains_to_profiles:
-    my-smarthome: smarthome
-    my-intranet: intranet
-    general: global
-  profiles_to_domains:
-    smarthome: my-smarthome
-    intranet: my-intranet
-    global: general
 
 # ============================================================================
 # Adapters (replaces instances in new architecture)
@@ -380,39 +367,32 @@ Pozri detaily v [docs/CONFIG_SCHEMA.md](docs/CONFIG_SCHEMA.md) a [docs/PROFILES.
 
 ## Zhrnutie architektúry
 
-### Staré pojmy (DEPRECATED)
-❌ **Doména** = konverzačná téma (my-smarthome, my-intranet)  
-❌ **Inštancia** = konkrétna konfigurácia pluginu  
-❌ **Domain-based routing** = široké kategórie
-
-### Nové pojmy (AKTUÁLNE)
+### Kľúčové pojmy
 ✅ **Plugin** = technológia / komunikačný protokol (openhab, openwrt, notes)  
 ✅ **Adapter** = konkrétna konfigurácia pluginu s capabilities a tags  
 ✅ **Capability** = čo adaptér vie robiť (lights.set, wifi.password.set, note.get)  
 ✅ **Profile** = užívateľský kontext s prompt fragments (smarthome, intranet, global)  
 ✅ **ACL** = role-based prístup ku capabilities (admin, parent, kid, guest)  
 ✅ **Planner** = Intent→Capability→ACL→Scoring→Selection routing engine  
+✅ **Profile Inference** = automatická detekcia profilu z kandidátov pomocou tag overlap  
 ✅ **Capability-based routing** = jemná granularita, RBAC, disambiguácia
 
-### Mapovanie
-- **my-smarthome** (doména) → **smarthome** (profil) → adapters: oh_home + oh_cabin
-- **my-intranet** (doména) → **intranet** (profil) → adapters: kidsweb + standardweb
-- **general** (doména) → **global** (profil) → adapter: global_notes
+### Príklady profilov
+- **smarthome** (profil) → adapters: oh_home + oh_cabin (prefer_tags: [smarthome, home, cabin])
+- **intranet** (profil) → adapters: kidsweb + standardweb (prefer_tags: [intranet, router])
+- **global** (profil) → adapter: global_notes (prefer_tags: [notes, global, memory])
 
 ### Workflow
-1. **User input** → Planner detekuje capability (keyword matching)
+1. **User input** → Planner detekuje capability (LLM intent + keyword matching)
 2. **Find adapters** → ktoré adaptery majú túto capability
 3. **ACL filter** → má user oprávnenie? (role-based s wildcards)
-4. **Scoring** → hybrid scoring (semantic + keyword + tags + lexicon)
-5. **Selection** → vyber najlepší alebo disambiguate
-6. **Profile stack** → [primary, global] pre prompt building
-7. **Dispatch** → execute tool call na vybranom adaptéri
-
-### Backward compatibility
-- `_legacy` mappings v config/assistant.yaml
-- Domain-router je teraz shim volajúci Planner s deprecation warning
-- Fallback na staré domain prompts ak profile prompts neexistujú
-- Dual architektúra - staré aj nové fungujú paralelne
+4. **Profile resolution** → resolveActiveProfile() s metadata (source, confidence)
+5. **Profile inference** (ak unclear) → inferProfileFromCandidates() pomocou tag overlap
+6. **Scoring** → hybrid scoring (semantic + keyword + tags + lexicon + profile affinity)
+7. **Selection** → vyber najlepší alebo disambiguate (threshold: auto_execute_min=0.72, delta_min=0.10)
+8. **Profile stack** → [primary, global] pre prompt building
+9. **Dispatch** → execute tool call na vybranom adaptéri
+10. **Memory** → save conversation event + auto-summarize po 50 events
 
 ---
 

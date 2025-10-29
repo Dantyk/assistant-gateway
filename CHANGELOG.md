@@ -1,5 +1,155 @@
 # Changelog
 
+## [2025-10-29] - Profile Inference & Documentation Modernization
+
+### Added
+- **Profile Inference System** - Automatic profile detection when primary profile is unclear
+  - `src/core/router/profile-resolver.mjs` - Extended with metadata return and inference logic:
+    * `resolveActiveProfile()` now returns `{ profile, source, confidence }` instead of just profile
+    * 6 resolution sources with confidence scores: explicit (1.0), adapter_hint (0.9), llm (0.7), keyword (0.5), last (0.35), default (0.2)
+    * `inferProfileFromCandidates(candidates, cfg, actor, lastProfileId)` - NEW function (60 lines)
+      - Builds union of all candidate adapter tags
+      - Scores each profile by tag overlap with union
+      - Tie-breakers: +1 if candidate has profile.default_adapter, +0.1 if profile matches lastProfileId
+      - Returns best profile (score > 0) or null
+    * `getLastProfileId(actor, notesPlugin)` - NEW function (20 lines)
+      - Fetches from notes key: `profile.{actor}.last_profile`
+      - Used as tie-breaker in inference
+  - `src/core/router/planner.mjs` - Integration with profile inference (Step 4.5):
+    * After ACL filtering, calls `resolveActiveProfile()` to get metadata
+    * Checks if `primaryIsUnclear`: no profile OR profile.id === 'global' OR source in ['last', 'default'] OR confidence < 0.5
+    * If unclear AND candidates exist:
+      - Fetches `lastProfileId` via `getLastProfileId()`
+      - Calls `inferProfileFromCandidates()` to infer best profile from candidate tags
+      - Rebuilds `profileStack` with inferred primary profile
+      - Sets `profileInferred = true` telemetry flag
+    * Scoring happens AFTER inference (uses final profileStack for tag-affinity boost)
+    * Defensive fallback: profileStack defaults to `{ primary: global, global }` if still null
+  - **Telemetry Updates** in `logPlannerDecision()`:
+    * `profileSource` - Original resolution source (explicit, adapter_hint, llm, keyword, last, default)
+    * `profileInferred` - Boolean flag indicating if inference ran
+    * `finalPrimaryProfileId` - Final profile ID used after inference
+  - **Test script** `test-profile-inference.sh` - Standalone bash test with 2 scenarios:
+    * Test 1: Slovak keyword "zapni svetlo v obyvacke" (clear profile via keyword)
+    * Test 2: English "turn on the lights" (unclear profile, should trigger inference)
+
+### Changed
+- **Documentation Modernization** - Updated all major docs to reflect current architecture:
+  - `ARCHITECTURE.md` - Removed legacy domain references, added profile inference section
+  - `PROJECT_STRUCTURE.md` - Updated core system structure (planner, profile-resolver, memory, rbac)
+  - `docs/PROFILES.md` - Complete rewrite (780 lines):
+    * Removed old domain-based content and legacy migration guides
+    * Added profile inference documentation with examples
+    * Added scoring & selection algorithms
+    * Added telemetry examples and debugging tips
+    * Consolidated Slovak + English content into unified guide
+  - All docs now use "profiles" terminology (not "domains")
+  - Removed all references to `_legacy` mappings and domain-router shims
+
+### Removed
+- **Legacy Architecture References** - Cleaned from all documentation:
+  - Removed "Staré (Domain-based)" vs "Nové (Profile-based)" sections
+  - Removed `_legacy` config sections from examples
+  - Removed "Backward compatibility" and migration guides (implementation complete)
+  - Removed domain-router references (fully replaced by planner)
+- `docs/PROFILES_OLD.md` - Archived old documentation
+
+- **Memory System** - Per-profile conversational memory with LLM-based summarization
+  - `src/core/memory/memory-store.mjs` - Storage wrapper over notes adapter with 8 core functions:
+    * `appendEvent()` - Save conversation events with PII redaction and deduplication
+    * `getRecents()` - Fetch recent events ordered by timestamp
+    * `semanticSearch()` - Vector similarity search for relevant past conversations
+    * `getSummary()` / `setSummary()` - Manage rolling summaries
+    * `countEvents()` / `pruneKeepLast()` / `clearEvents()` - Event management
+  - `src/core/memory/memory-summarizer.mjs` - OpenAI-based event summarization
+    * Auto-triggers after 50 events (configurable)
+    * Uses GPT-4o-mini to extract durable facts and decisions
+    * Keeps last 10 events after summarization
+  - `src/core/memory/index.mjs` - Module exports
+  - **Server Integration** (`src/server.mjs`):
+    * Automatic memory injection into prompts before each LLM call
+    * Memory fragment includes: summary + recent events + semantic matches
+    * Combined scoring: 0.6×semantic_similarity + 0.4×recency_weight
+    * Event storage after each conversation with auto-summarization
+  - **API Endpoints**:
+    * `GET /api/memory?profile={id}&actor={name}&limit={n}` - Fetch memory data
+    * `DELETE /api/memory?profile={id}&actor={name}` - Clear all events
+    * `POST /api/memory/summarize?profile={id}&actor={name}` - Manual summarization
+  - **Configuration** (`config/assistant.yaml` → `memory` section):
+    * `enabled: true` - Enable/disable memory system
+    * `redact_pii: false` - PII redaction (emails, phones)
+    * `summarize_after: 50` - Auto-summarize threshold
+    * `keep_after_summary: 10` - Events to keep after summarization
+    * `recency_events: 5` - Number of recent events to include
+    * `semantic_top_k: 3` - Number of semantic matches to fetch
+    * `min_score: 0.3` - Minimum semantic similarity score
+    * `summarizer_model: gpt-4o-mini` - LLM model for summarization
+    * `overlay_merge_on_close: true` - Merge overlay memory on close
+  - **Storage Architecture**:
+    * Hierarchical keys: `memory.{actor}.{profileId}.event.{timestamp}`
+    * Summary keys: `memory.{actor}.{profileId}.summary`
+    * Overlay support: `memory.{actor}.overlay.{overlayId}.*`
+    * Content deduplication via SHA256 hashing (first 16 chars)
+  - `buildProfileMemoryFragment()` in `src/core/prompt/prompt-builder.mjs`
+    * Fetches summary, recent events, and semantic matches in parallel
+    * Deduplicates by content hash, ranks by combined score
+    * Returns markdown fragment for LLM context injection
+- `config/users.yaml` - External user/role configuration
+- `config/USERS_CONFIG.md` - Detailed user configuration documentation
+- `config/README_USERS.md` - Quick reference guide
+- `docs/MIGRATION_USERS_CONFIG.md` - Migration guide for users config
+- `test/test-users-config.mjs` - User configuration test script
+- `test/test-adapters-load.mjs` - Adapter loading test script
+- `test/test-memory-store.mjs` - Comprehensive memory system test (11 test steps)
+- `src/core/auth/load-users-config.mjs` - External users config loader
+- Deprecated warnings in `src/core/router/instance-router.mjs`
+- Backward compatibility fallbacks in all modules: `cfg.adapters || cfg.instances`
+
+### Changed
+- **[BREAKING]** User identification and RBAC configuration externalized to `config/users.yaml`
+  - Moved `auth.ip_to_user_map`, `auth.ip_cidr_to_user`, and `auth.roles` from `assistant.yaml` to `users.yaml`
+  - Added `auth.users_config` reference in `assistant.yaml` to load external user config
+  - New loader: `src/core/auth/load-users-config.mjs`
+  - Migration guide in `config/USERS_CONFIG.md`
+- **Memory System Refactoring** - Fixed API pattern mismatch (critical bugfix):
+  * All 8 memory-store functions refactored to use `dispatchToolCall()` instead of direct adapter calls
+  * Changed parameter signature: removed `notesAdapter`, added `cfg` + `notesInstanceId`
+  * Updated dependent modules: `memory-summarizer.mjs`, `prompt-builder.mjs`
+  * Correct pattern: `dispatchToolCall({plugin: 'notes', instance: 'global_notes', op, args}, cfg)`
+- **Server Integration** (`src/server.mjs`):
+  * `runOneDomain()` now accepts `actor` parameter for memory context
+  * Builds memory fragment before LLM call (35 lines added)
+  * Saves events after successful conversations (26 lines added)
+  * Calls `summarizeIfNeeded()` to auto-summarize when threshold reached
+  * Total: ~200 lines modified/added for memory integration
+
+### Removed
+- **[BREAKING]** `instances` section removed from `config/assistant.yaml`
+  - All code now uses `adapters` section exclusively
+  - Backward compatibility maintained: code checks `cfg.adapters || cfg.instances`
+  - Deprecated modules (instance-router.mjs, domain-router.mjs) still use old structure
+- Legacy `_legacy` section removed from `config/assistant.yaml` (domain ↔ profile mappings)
+- Deprecated domain-based routing code simplified in `src/plugins/notes/notes-adapter.mjs`
+- Notes plugin now always uses `global_notes` instead of attempting domain-based routing
+
+### Fixed
+- **Memory System API Pattern** - Fixed critical bug in memory-store functions:
+  * All 8 functions (`appendEvent`, `getRecents`, `semanticSearch`, `getSummary`, `setSummary`, `countEvents`, `pruneKeepLast`, `clearEvents`)
+  * Changed from incorrect `notesAdapter.operations.*()` to correct `dispatchToolCall()` pattern
+  * Added dynamic dispatcher import: `const { dispatchToolCall } = await import('../exec/dispatcher.mjs')`
+  * Fixed parameter signatures: removed `notesAdapter`, added `cfg` and `notesInstanceId='global_notes'`
+  * Impact: Memory system now correctly uses dispatcher API for all notes operations
+- **Memory Integration in Disambiguate** - Fixed missing `actor` parameter:
+  * `runOneDomain()` in disambiguate case now receives `actor` parameter
+  * Enables memory system to work correctly when planner returns multiple options
+  * Fix: Added `actor` to `runOneDomain({ userInput, instances, profileStack, actor })` call in disambiguate branch
+- `src/core/exec/dispatcher.mjs` - Now uses `adapters` section with fallback to `instances`
+- `src/core/prompt/prompt-builder.mjs` - Adapter lookup supports both sections, memory fragment updated
+- `src/cli/build-index.mjs` - Supports adapters and instances
+- `src/cli/show-all-notes.mjs` - Supports adapters and instances
+
+---
+
 Všetky významné zmeny v projekte budú dokumentované v tomto súbore.
 
 Formát vychádza z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
