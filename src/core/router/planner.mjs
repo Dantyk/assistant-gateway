@@ -7,6 +7,7 @@ import { logger } from '../telemetry/logger.mjs';
 import { metrics } from '../telemetry/metrics.mjs';
 import { classifyIntent } from './llm-intent.mjs';
 import { buildCapabilityCatalogue } from '../capabilities/registry.mjs';
+import { normalizeForMatching } from '../../utils/text-normalize.mjs';
 
 /**
  * Check if a capability matches safe capability patterns
@@ -948,22 +949,22 @@ async function scoreCandidatesWithLLM(candidates, text, profileStack, cfg, llmRe
       continue; // Skip other scoring for safe capabilities
     }
     
-    // 2. Semantic similarity (lightweight check)
+    // 2. Semantic similarity (lightweight check, diacritic-insensitive)
     try {
       const examples = candidate.capability?.examples || [];
       if (examples.length > 0) {
-        const textLower = text.toLowerCase();
-        const exampleMatch = examples.some(ex => textLower.includes(ex.toLowerCase()));
+        const textNormalized = normalizeForMatching(text);
+        const exampleMatch = examples.some(ex => textNormalized.includes(normalizeForMatching(ex)));
         semanticScore = exampleMatch ? 0.8 : 0.2;
       }
     } catch (error) {
       semanticScore = 0;
     }
     
-    // 3. Keyword matching (simple)
-    const textLower = text.toLowerCase();
+    // 3. Keyword matching (simple, diacritic-insensitive)
+    const textNormalized = normalizeForMatching(text);
     const capParts = capId.split('.');
-    keywordScore = capParts.some(part => textLower.includes(part)) ? 0.7 : 0.1;
+    keywordScore = capParts.some(part => textNormalized.includes(part)) ? 0.7 : 0.1;
     
     // 4. Tag affinity (with adapter hint boost)
     const candidateTags = candidate.capability?.tags || [];
@@ -1150,16 +1151,17 @@ async function scoreCandidates(candidates, text, profileStack, cfg) {
 
 /**
  * Calculate keyword match score (simple substring/word matching)
+ * Diacritic-insensitive: "zariadeni" matches "zariadení"
  */
 function calculateKeywordMatch(text, examples) {
   if (!examples || examples.length === 0) return 0;
   
-  const t = text.toLowerCase();
+  const t = normalizeForMatching(text); // Remove diacritics + lowercase
   const words = t.split(/\s+/);
   
   let matches = 0;
   for (const example of examples) {
-    const ex = String(example).toLowerCase();
+    const ex = normalizeForMatching(String(example));
     const exWords = ex.split(/\s+/);
     
     // Check for word overlap

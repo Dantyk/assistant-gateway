@@ -2,6 +2,7 @@
 // Profile stack resolution and profile selection logic
 
 import { ProfileCache } from '../auth/profile-cache.mjs';
+import { normalizeForMatching } from '../../utils/text-normalize.mjs';
 
 // Global profile cache instance (15s TTL, 100 max entries)
 const profileCache = new ProfileCache({ maxSize: 100, ttl: 15000 });
@@ -324,16 +325,18 @@ function detectProfileFromSignals(text, cfg) {
     }
   }
   
-  // Fallback: simple heuristics
-  if (/\b(svetlo|roleta|žalúzia|scéna|teplota|termostat|climate|light|blind)/i.test(t)) {
+  // Fallback: simple heuristics (diacritic-insensitive)
+  const normalized = normalizeForMatching(text);
+  
+  if (/\b(svetlo|roleta|zaluzia|scena|teplota|termostat|climate|light|blind)/i.test(normalized)) {
     return 'smarthome';
   }
   
-  if (/\b(wifi|ssid|firewall|dhcp|router|zariadeni|device|block|quota)/i.test(t)) {
+  if (/\b(wifi|ssid|firewall|dhcp|router|zariadeni|device|block|quota)/i.test(normalized)) {
     return 'intranet';
   }
   
-  if (/\b(poznámk|note|ulož|zapamätaj|remember)/i.test(t)) {
+  if (/\b(poznamk|note|uloz|zapamataj|remember)/i.test(normalized)) {
     return 'global'; // Notes are in global profile
   }
   
@@ -502,6 +505,7 @@ export async function resolveOverlayStack(actor, userInput, cfg, notesPlugin) {
   
   // 3. Detect "end_keywords" in userInput -> remove those overlays
   const inputLower = userInput.toLowerCase();
+  const inputNormalized = normalizeForMatching(userInput); // Diacritic-insensitive
   const toRemove = new Set();
   
   for (const item of activeState.overlays) {
@@ -510,7 +514,8 @@ export async function resolveOverlayStack(actor, userInput, cfg, notesPlugin) {
     
     const endKeywords = profile.overlay?.end_keywords || [];
     for (const kw of endKeywords) {
-      if (inputLower.includes(kw.toLowerCase())) {
+      const kwNormalized = normalizeForMatching(kw);
+      if (inputNormalized.includes(kwNormalized)) {
         console.log(`[overlay] End keyword "${kw}" detected, removing overlay "${item.id}"`);
         toRemove.add(item.id);
         break;
@@ -534,9 +539,10 @@ export async function resolveOverlayStack(actor, userInput, cfg, notesPlugin) {
     
     let matched = false;
     
-    // Check aliases first (simple substring match)
+    // Check aliases first (simple substring match, diacritic-insensitive)
     for (const alias of aliases) {
-      if (inputLower.includes(alias.toLowerCase())) {
+      const aliasNormalized = normalizeForMatching(alias);
+      if (inputNormalized.includes(aliasNormalized)) {
         console.log(`[overlay] Alias "${alias}" detected, activating overlay "${profile.id}"`);
         matched = true;
         break;
@@ -546,11 +552,12 @@ export async function resolveOverlayStack(actor, userInput, cfg, notesPlugin) {
     // Check auto_activate rules
     if (!matched) {
       for (const rule of autoActivate) {
-        // Keywords rule
+        // Keywords rule (diacritic-insensitive)
         if (rule.keywords) {
-          const hasKeyword = rule.keywords.some(kw => 
-            inputLower.includes(kw.toLowerCase())
-          );
+          const hasKeyword = rule.keywords.some(kw => {
+            const kwNormalized = normalizeForMatching(kw);
+            return inputNormalized.includes(kwNormalized);
+          });
           if (hasKeyword) {
             console.log(`[overlay] Auto-activate keyword matched, activating overlay "${profile.id}"`);
             matched = true;
