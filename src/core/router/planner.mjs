@@ -743,9 +743,11 @@ async function buildRegistryFromAdapters(cfg) {
       effective = effective.filter(c => c && typeof c.id === 'string');
       
       // Register capabilities
+      console.log(`[buildRegistry] ${adapterId}: registering ${effective.length} effective capabilities`);
       for (const cap of effective) {
         // Require operation or skip with warning
         if (!cap.operation) {
+          console.log(`[buildRegistry] ${adapterId}: SKIPPING ${cap.id} - no operation field`);
           logger.warn('Skipping capability without operation', { 
             adapterId, 
             capabilityId: cap.id 
@@ -753,6 +755,7 @@ async function buildRegistryFromAdapters(cfg) {
           continue;
         }
         
+        console.log(`[buildRegistry] ${adapterId}: adding ${cap.id} → ${cap.operation}`);
         registry.push({
           capabilityId: cap.id,
           description: cap.description || cap.id,
