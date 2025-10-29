@@ -1,0 +1,10 @@
+🔍 Checking prerequisites...
+✅ OPENAI_API_KEY configured
+✅ ./config/assistant.yaml
+✅ ./config/instances/global_notes.yaml
+✅ ./data/instances/notes.db
+✅ Prerequisites check completed
+
+[auth] Loaded users config from: /home/pi/assistant-gateway/config/users.yaml
+[auth] Users: 5, Roles: 4
+Server beží na http://localhost:7777  model=gpt-4o-mini

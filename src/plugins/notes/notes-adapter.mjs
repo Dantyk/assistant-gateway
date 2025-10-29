@@ -41,7 +41,17 @@ export const BASE_CAPABILITIES = [
   {
     id: 'notes.list',
     description: 'List all notes',
-    examples: ['zoznam', 'list', 'všetky poznámky', 'all notes', 'show notes'],
+    examples: [
+      'zoznam poznámok',
+      'zoznam poznamok',
+      'všetky poznámky',
+      'zoznam',
+      'list notes',
+      'list',
+      'all notes',
+      'show notes',
+      'show all notes'
+    ],
     operation: 'notes_list',
     params: { required: [] }
   },
