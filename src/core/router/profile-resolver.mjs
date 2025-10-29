@@ -283,7 +283,22 @@ function detectProfileFromText(text, cfg) {
 function detectProfileFromSignals(text, cfg) {
   const t = text.toLowerCase();
   
-  // Use domain signals if present (backward compat)
+  // 1. Check if text mentions adapter ID explicitly
+  // e.g. "pre kidsweb ukáž...", "na standardweb nastav...", "oh_home zapni..."
+  const adapters = cfg.adapters || [];
+  for (const adapter of adapters) {
+    const adapterId = adapter.id?.toLowerCase();
+    if (adapterId && t.includes(adapterId)) {
+      // Find profile that has this adapter as default or in prefer_tags
+      const profile = findProfileForAdapter(adapter.id, cfg);
+      if (profile) {
+        console.log(`[profile-resolver] Detected adapter "${adapter.id}" in text → profile "${profile.id}"`);
+        return profile.id;
+      }
+    }
+  }
+  
+  // 2. Use domain signals if present (backward compat)
   const domains = cfg.domains || [];
   
   for (const domain of domains) {
@@ -806,6 +821,51 @@ async function saveActiveOverlays(actor, state, notesPlugin) {
   } catch (error) {
     console.warn(`[overlay] Failed to save active overlays for ${actor}:`, error.message);
   }
+}
+
+/**
+ * Find profile that owns a specific adapter
+ * Checks default_adapter and prefer_tags matching adapter tags
+ * 
+ * @param {string} adapterId - Adapter ID to find
+ * @param {Object} cfg - Global config
+ * @returns {Object|null} Profile object or null
+ */
+function findProfileForAdapter(adapterId, cfg) {
+  const profiles = cfg.profiles || [];
+  const adapters = cfg.adapters || [];
+  
+  // Find the adapter object
+  const adapter = adapters.find(a => a.id === adapterId);
+  if (!adapter) return null;
+  
+  // 1. Check if any profile has this as default_adapter
+  for (const profile of profiles) {
+    if (profile.default_adapter === adapterId) {
+      return profile;
+    }
+  }
+  
+  // 2. Check if any profile's prefer_tags overlap with adapter tags
+  const adapterTags = adapter.tags || [];
+  if (adapterTags.length === 0) return null;
+  
+  let bestMatch = null;
+  let maxOverlap = 0;
+  
+  for (const profile of profiles) {
+    if (profile.id === 'global') continue; // Skip global
+    
+    const preferTags = profile.prefer_tags || [];
+    const overlap = preferTags.filter(tag => adapterTags.includes(tag)).length;
+    
+    if (overlap > maxOverlap) {
+      maxOverlap = overlap;
+      bestMatch = profile;
+    }
+  }
+  
+  return maxOverlap > 0 ? bestMatch : null;
 }
 
 export {

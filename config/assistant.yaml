@@ -170,7 +170,7 @@ profiles:
       aliases: ["wifi help", "wifi pomoc"]
       auto_activate:
         - keywords: ["wifi", "heslo", "zmena wifi", "ssid", "wi-fi"]
-        - regex: "(?i)wifi|wi[- ]?fi|heslo.*wifi|ssid"
+        - regex: "wifi|wi[- ]?fi|heslo.*wifi|ssid"  # Fixed: removed (?i) inline flag (JS doesn't support it)
       end_keywords: ["koniec wifi", "hotovo wifi", "wifi done"]
 
 # Capability-based ACL (replaces domain-based policies)
