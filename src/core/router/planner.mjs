@@ -318,7 +318,54 @@ async function plan({ text, intent, user, context }) {
     return result;
   }
 
-  // Step 4.5: Detect adapter hints from user input
+  // Step 4.5: Profile Inference - check if primary profile is unclear and infer from candidates
+  const { resolveActiveProfile, inferProfileFromCandidates, getLastProfileId } = await import('./profile-resolver.mjs');
+  
+  // Get profile resolution metadata
+  const { profile: currentProfile, source: profileSource, confidence: profileConfidence } = 
+    await resolveActiveProfile({ text, user, context });
+  
+  // Determine if primary profile is unclear
+  const primaryIsUnclear = !currentProfile
+    || currentProfile.id === 'global'
+    || ['last', 'default'].includes(profileSource)
+    || (typeof profileConfidence === 'number' && profileConfidence < 0.5);
+  
+  let profileInferred = false;
+  let originalProfileStack = profileStack;
+  
+  if (primaryIsUnclear && allowedCandidates.length > 0) {
+    console.log(`[planner] Primary profile unclear (source=${profileSource}, confidence=${profileConfidence}), inferring from ${allowedCandidates.length} candidates`);
+    
+    // Fetch last profile ID for tie-breaking
+    const lastProfileId = await getLastProfileId(user, context.notesPlugin);
+    
+    // Infer profile from candidates
+    const inferredProfile = inferProfileFromCandidates(allowedCandidates, cfg, user, lastProfileId);
+    
+    if (inferredProfile) {
+      console.log(`[planner] Inferred primary profile: "${inferredProfile.id}" (was: "${currentProfile?.id || 'none'}")`);
+      
+      // Rebuild profileStack with inferred primary
+      const profiles = cfg.profiles || [];
+      const globalProfile = profiles.find(p => p.id === 'global') || {
+        id: 'global',
+        prefer_tags: ['global'],
+        prompt_fragments: []
+      };
+      
+      profileStack = {
+        primary: inferredProfile,
+        global: globalProfile
+      };
+      
+      profileInferred = true;
+    } else {
+      console.log(`[planner] Could not infer profile from candidates, using original: "${currentProfile?.id || 'none'}"`);
+    }
+  }
+
+  // Step 4.6: Detect adapter hints from user input
   const textLower = text.toLowerCase();
   const hintedAdapter = detectAdapterHintFromInput(textLower, allowedCandidates, cfg);
   
@@ -410,6 +457,8 @@ async function plan({ text, intent, user, context }) {
     result, 
     candidates: scoredCandidates.map(c => ({ adapterId: c.adapterId, score: c.confidence })),
     profileStack,
+    profileSource,
+    profileInferred,
     duration: Date.now() - startTime,
     cfg,
     userInput: text,
@@ -1266,7 +1315,21 @@ function selectAdapter(scoredCandidates, capability, cfg) {
  * Log structured telemetry for Planner decisions
  * PII-safe: no secrets, hashed user IDs recommended, user input redacted
  */
-function logPlannerDecision({ actor, role, capabilityId, result, candidates = [], profileStack, duration, cfg, userInput, llmIntents = [], usedInDecision = false }) {
+function logPlannerDecision({ 
+  actor, 
+  role, 
+  capabilityId, 
+  result, 
+  candidates = [], 
+  profileStack, 
+  duration, 
+  cfg, 
+  userInput, 
+  llmIntents = [], 
+  usedInDecision = false,
+  profileSource = null,
+  profileInferred = false
+}) {
   const weights = cfg?.planner?.scoring?.weights || {};
   const thresholds = cfg?.planner?.scoring?.thresholds || {};
   
@@ -1288,6 +1351,9 @@ function logPlannerDecision({ actor, role, capabilityId, result, candidates = []
       primary: profileStack.primary,
       global: profileStack.global
     } : null,
+    profileSource: profileSource || (profileStack?.primary?.id === 'global' ? 'default' : 'unknown'),
+    profileInferred: profileInferred,
+    finalPrimaryProfileId: profileStack?.primary?.id || 'global',
     thresholds: {
       auto_execute_min: thresholds.auto_execute_min || 0.72,
       delta_min: thresholds.delta_min || 0.10
