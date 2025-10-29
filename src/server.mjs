@@ -10,14 +10,11 @@ import rateLimit from 'express-rate-limit';
 import OpenAI from 'openai';
 
 import { loadConfig } from './core/loader.mjs';
+import { loadUsersConfig } from './core/auth/load-users-config.mjs';
 import { initDispatcher, dispatchToolCall, dispatchViaPlan } from './core/exec/dispatcher.mjs';
-import { pickDomains, saveDomainChoice } from './core/router/domain-router.mjs';
-import { pickInstancesForDomain } from './core/router/instance-router.mjs';
-import { buildPromptForDomain, buildPromptFromProfileStack, getPromptForPlan } from './core/prompt/prompt-builder.mjs';
-import { route as newRoute } from './router/route.mjs';
+import { buildPromptFromProfileStack, getPromptForPlan, buildProfileMemoryFragment } from './core/prompt/prompt-builder.mjs';
 import { plan, getAdapterLabel } from './core/router/planner.mjs';
 import { saveLastProfile } from './core/router/profile-resolver.mjs';
-import { embeddingService } from './core/embedding/embedding-service.mjs';
 import { resolveUserRole } from './core/auth/role-resolver.mjs';
 import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
 import { redactUserInput } from './core/telemetry/redact.mjs';
@@ -25,6 +22,8 @@ import { RateLimiter, rateLimitMiddleware } from './core/http/rate-limit.mjs';
 import { healthCheck as vectorHealthCheck } from './core/vector/vector-store.mjs';
 import { metrics, collectMetrics } from './core/telemetry/metrics.mjs';
 import { logger } from './core/telemetry/logger.mjs';
+import * as memoryStore from './core/memory/memory-store.mjs';
+import { summarizeIfNeeded } from './core/memory/memory-summarizer.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -58,6 +57,12 @@ console.log('✅ Prerequisites check completed\n');
 // Konfigurácia & OpenAI
 // ───────────────────────────────────────────────────────────────────────────────
 const cfg = loadConfig();
+
+// Load external users configuration
+if (cfg.auth?.users_config) {
+  cfg.auth = await loadUsersConfig(cfg.auth);
+}
+
 const serverCfg = cfg.server || {};
 const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
@@ -192,47 +197,47 @@ function buildCallToolDef() {
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
-// Chat pre 1 doménu (podľa vybraných inštancií) – nástroj: call_tool
-// Supports both old (domainName) and new (profileStack) routing
+// Chat pre profileStack (capability-based routing)
 // ───────────────────────────────────────────────────────────────────────────────
-async function runOneDomain({ userInput, domainName, instances, profileStack }) {
+async function runOneDomain({ userInput, instances, profileStack, actor }) {
   console.log(`[runOneDomain] Called with:`, {
-    hasDomainName: !!domainName,
     hasProfileStack: !!profileStack,
     profileStackKeys: profileStack ? Object.keys(profileStack) : null,
-    instances
+    instances,
+    actor
   });
   
-  // Determine which instances to register
-  let instancesToRegister;
-  
-  if (profileStack && Object.keys(profileStack).length > 0) {
-    // NEW: Use instances from profileStack (already includes the selected adapter)
-    // ALWAYS include global_notes as a system-wide service
-    instancesToRegister = new Set([...(instances || []), 'global_notes']);
-  } else {
-    // LEGACY: Get domain config to register ALL available instances for this domain
-    const dcfg = (cfg.domains || []).find(x => x.name === domainName);
-    const domainInstances = dcfg?.instances || [];
-    instancesToRegister = new Set([...domainInstances, 'global_notes']);
+  // Validácia: profileStack je povinný
+  if (!profileStack || Object.keys(profileStack).length === 0) {
+    throw new Error('[runOneDomain] profileStack is required - old domain-based routing has been removed');
   }
   
-  // Register all required instances
+  // Register required instances + global_notes
+  const instancesToRegister = new Set([...(instances || []), 'global_notes']);
   await initDispatcher(cfg, { onlyInstances: instancesToRegister });
 
-  // System prompt: NEW (profileStack) or OLD (domainName)
-  let system;
-  if (profileStack && Object.keys(profileStack).length > 0) {
-    console.log(`[runOneDomain] Using NEW profileStack-based prompt`);
-    system = buildPromptFromProfileStack(cfg, profileStack, instances);
-  } else {
-    console.log(`[runOneDomain] Using LEGACY domain-based prompt for domain="${domainName}"`);
-    // Fallback to old domain-based prompt (deprecated)
-    system = buildPromptForDomain(cfg, domainName, instances);
+  // System prompt z profileStack
+  console.log(`[runOneDomain] Using profileStack-based prompt`);
+  const system = buildPromptFromProfileStack(cfg, profileStack, instances);
+
+  // Build memory fragment if enabled
+  let memoryFragment = '';
+  const primaryProfileId = profileStack?.primary?.id;
+  
+  if (cfg.memory?.enabled && actor && primaryProfileId) {
+    try {
+      console.log(`🧠 [MEMORY] Building memory fragment for ${actor}/${primaryProfileId}`);
+      memoryFragment = await buildProfileMemoryFragment(actor, primaryProfileId, userInput, cfg);
+      if (memoryFragment) {
+        console.log(`🧠 [MEMORY] Memory fragment added (${memoryFragment.length} chars)`);
+      }
+    } catch (error) {
+      console.warn(`[MEMORY] Failed to build memory fragment:`, error.message);
+    }
   }
 
   const messages = [
-    { role: 'system', content: system },
+    { role: 'system', content: system + (memoryFragment ? '\n\n' + memoryFragment : '') },
     { role: 'user', content: userInput }
   ];
   const tools = buildCallToolDef();
@@ -313,6 +318,32 @@ async function runOneDomain({ userInput, domainName, instances, profileStack }) 
     return 'Chyba: Model nepoužil potrebné nástroje pre zobrazenie poznámok. Skúste znova.';
   }
   
+  // Save event to memory if enabled and we have a successful result
+  if (cfg.memory?.enabled && actor && primaryProfileId && finalAnswer) {
+    try {
+      // Create compact event description
+      const eventText = `Q: ${userInput.substring(0, 100)}${userInput.length > 100 ? '...' : ''} | A: ${finalAnswer.substring(0, 150)}${finalAnswer.length > 150 ? '...' : ''}`;
+      
+      console.log(`🧠 [MEMORY] Saving event for ${actor}/${primaryProfileId}`);
+      await memoryStore.appendEvent({
+        actor,
+        profileId: primaryProfileId,
+        text: eventText,
+        cfg
+      });
+      
+      // Check if summarization is needed
+      await summarizeIfNeeded({
+        actor,
+        profileId: primaryProfileId,
+        cfg,
+        store: memoryStore
+      });
+    } catch (error) {
+      console.warn(`[MEMORY] Failed to save event:`, error.message);
+    }
+  }
+  
   return finalAnswer || '';
 }
 
@@ -381,7 +412,7 @@ async function orchestrate(userInput, req) {
   const role = await resolveUserRole({ actor, req, notesPlugin }, cfg.auth);
   console.log(`🔐 [ORCHESTRATE] Resolved role: ${role}`);
   
-  // Build context for new router
+  // Build context for planner
   const ctx = {
     actor,
     role,
@@ -400,82 +431,19 @@ async function orchestrate(userInput, req) {
         }
         return null;
       }
-    },
-    capabilities: {
-      match: (domainObj, text) => {
-        // Simple capability matching from domain config
-        const caps = domainObj?.signals?.capabilities || {};
-        const allow = Array.isArray(caps.allow) ? caps.allow : [];
-        const deny = Array.isArray(caps.deny) ? caps.deny : [];
-        const msg = String(text || '').toLowerCase();
-        
-        const includesAny = (arr) => arr.some(t => msg.includes(String(t || '').toLowerCase()));
-        
-        if (deny.length && includesAny(deny)) return 0;
-        if (allow.length) return includesAny(allow) ? 1 : 0.5;
-        return 1;
-      }
-    },
-    semantic: {
-      similarity: async (text, domainObj) => {
-        const semanticConfig = cfg.domains_router?.semantic;
-        if (!semanticConfig?.enabled || semanticConfig.provider !== 'local') {
-          return 0;
-        }
-        
-        try {
-          const domainName = domainObj?.name ?? String(domainObj);
-          
-          // Generate embeddings
-          const queryEmb = await embeddingService.generateQueryEmbedding(text, semanticConfig);
-          const domainEmb = await embeddingService.generateQueryEmbedding(domainName, semanticConfig);
-          
-          // Cosine similarity
-          let dot = 0, normA = 0, normB = 0;
-          for (let i = 0; i < queryEmb.length; i++) {
-            dot += queryEmb[i] * domainEmb[i];
-            normA += queryEmb[i] * queryEmb[i];
-            normB += domainEmb[i] * domainEmb[i];
-          }
-          const sim = dot / (Math.sqrt(normA) * Math.sqrt(normB));
-          return sim;
-        } catch (e) {
-          console.warn('[orchestrate] Semantic similarity failed:', e.message);
-          return 0;
-        }
-      }
     }
   };
   
-  // Check feature flag for Planner routing
-  const usePlannerRouting = cfg.features?.planner_routing !== false; // Default to true
+  // Use Planner (capability-based routing) - this is now the only path
+  console.log('🔀 [ORCHESTRATE] Using capability-based Planner...');
+  const planResult = await plan({ text: userInput, user: actor, context: { cfg, role, notesPlugin }, cfg });
+  console.log(`📂 [ORCHESTRATE] Planner result:`, JSON.stringify(planResult, null, 2));
   
-  // Use new Planner (capability-based routing)
-  let planResult;
-  let usePlanner = usePlannerRouting;
-  
-  if (!usePlannerRouting) {
-    console.warn('⚠️  [ORCHESTRATE] Feature flag "planner_routing" is disabled. Using legacy domain-router (DEPRECATED).');
-    console.warn('⚠️  [ORCHESTRATE] Legacy routing will be removed in future versions. Please migrate to capability-based Planner.');
-  }
-  
-  if (usePlannerRouting) {
-    try {
-      console.log('🔀 [ORCHESTRATE] Using capability-based Planner...');
-      planResult = await plan({ text: userInput, user: actor, context: { cfg, role, notesPlugin }, cfg });
-      console.log(`📂 [ORCHESTRATE] Planner result:`, JSON.stringify(planResult, null, 2));
-    } catch (error) {
-      console.error('[orchestrate] Planner failed, falling back to old router:', error);
-      usePlanner = false;
-    }
-  }
-  
-  // Handle Planner actions or fallback to old router
-  if (usePlanner && planResult) {
-    switch (planResult.action) {
-      case 'execute': {
-        const { selectedAdapterId, selectedProfile, capability } = planResult;
-        console.log(`✅ [ORCHESTRATE] Execute: adapter=${selectedAdapterId}, profile=${selectedProfile}, cap=${capability?.id}`);
+  // Handle Planner actions
+  switch (planResult.action) {
+    case 'execute': {
+      const { selectedAdapterId, selectedProfile, capability } = planResult;
+      console.log(`✅ [ORCHESTRATE] Execute: adapter=${selectedAdapterId}, profile=${selectedProfile}, cap=${capability?.id}`);
         
         // Save profile choice for learning
         if (selectedProfile && actor) {
@@ -490,14 +458,16 @@ async function orchestrate(userInput, req) {
         
         console.log(`[ORCHESTRATE] About to call runOneDomain with:`, {
           hasProfileStack: !!profileStack,
-          profileStackKeys: profileStack ? Object.keys(profileStack) : null
+          profileStackKeys: profileStack ? Object.keys(profileStack) : null,
+          actor
         });
         
         // Use profileStack from planResult (domainName not needed anymore)
         const reply = await runOneDomain({ 
           userInput, 
           instances, 
-          profileStack 
+          profileStack,
+          actor
         });
         console.log(`✅ [ORCHESTRATE] Final reply (${reply?.length || 0} chars)`);
         return reply || '';
@@ -547,25 +517,17 @@ async function orchestrate(userInput, req) {
         
         console.log(`❓ [ORCHESTRATE] Disambiguation: ${optionLabels}`);
         
-        // For now, auto-select first option
+        // Auto-select first option (no user interaction in API mode)
         const firstAdapter = options[0]?.adapterId;
         if (firstAdapter) {
-          const adapterToDomain = {
-            'oh_home': 'my-smarthome',
-            'oh_cabin': 'my-smarthome',
-            'kidsweb': 'my-intranet',
-            'standardweb': 'my-intranet',
-            'global_notes': 'general',
-          };
-          const domain = adapterToDomain[firstAdapter] || 'general';
           const instances = [firstAdapter];
+          const profileStack = planResult.profileStack;
           
-          // Use profileStack from planResult
           const reply = await runOneDomain({ 
             userInput, 
-            domainName: domain, 
             instances, 
-            profileStack: planResult.profileStack 
+            profileStack,
+            actor
           });
           console.log(`✅ [ORCHESTRATE] Final reply (disamb auto-select, ${reply?.length || 0} chars)`);
           return reply || '';
@@ -576,84 +538,9 @@ async function orchestrate(userInput, req) {
       }
       
       default:
-        console.warn(`[orchestrate] Unknown planner action: ${planResult.action}, falling back`);
-        usePlanner = false;
+        console.error(`[orchestrate] Unknown planner action: ${planResult.action}`);
+        return 'Nepodarilo sa spracovať požiadavku. Skús to prosím inak.';
     }
-  }
-  
-  // FALLBACK: Use old router if Planner failed or returned unknown action
-  if (!usePlanner) {
-    if (!usePlannerRouting) {
-      console.warn('⚠️  [ORCHESTRATE] Using legacy domain-router due to feature flag "planner_routing" = false');
-    }
-    console.log('🔄 [ORCHESTRATE] Fallback to old domain router...');
-    let routerResult;
-    try {
-      routerResult = await newRoute(userInput, cfg, ctx);
-      console.log(`📂 [ORCHESTRATE] Router result:`, JSON.stringify(routerResult, null, 2));
-    } catch (error) {
-      console.error('[orchestrate] New router failed, falling back to pickDomains:', error);
-      let domains = await pickDomains(userInput, cfg, actor, notesPlugin);
-      console.log(`📂 [ORCHESTRATE] Picked domain(s) (fallback): ${domains ? domains.map(d => d.name).join(', ') : 'null'}`);
-      
-      if (domains === null) {
-        domains = [cfg.domains_router?.fallback_domain || 'general'];
-      }
-      if (!Array.isArray(domains)) {
-        domains = [domains].filter(Boolean);
-      }
-      
-      routerResult = { domain: domains[0] || 'general', score: 0, reason: 'fallback' };
-    }
-    
-    // Handle disambiguation
-    if (routerResult?.action === 'ask_user') {
-      console.log('❓ [ORCHESTRATE] Disambiguation required');
-      const fallbackDomain = routerResult.options?.[0] || cfg.domains_router?.fallback_domain || 'general';
-      routerResult = { domain: fallbackDomain, score: 0, reason: 'disambiguation_auto_fallback' };
-    }
-    
-    // Save domain choice for learning
-    if (routerResult.domain && actor) {
-      await saveDomainChoice(actor, routerResult.domain, cfg, notesPlugin);
-    }
-    
-    // Ensure domains is always an array
-    const domains = [routerResult.domain].filter(Boolean);
-
-    const tasks = domains.map(async (dname) => {
-      const dcfg = (cfg.domains || []).find(x => x.name === dname);
-      if (!dcfg || dcfg.enabled === false) return null;
-
-      // Try to pick instances (may return null if AI needs to decide)
-      let instances = await pickInstancesForDomain(dcfg, cfg, userInput);
-      console.log(`🔍 [ORCHESTRATE] Domain "${dname}" → instances: ${instances ? instances.join(', ') : 'null (AI will decide)'}`);
-      
-      // If instance router returns null, use all instances in domain (AI will decide)
-      if (instances === null) {
-        instances = dcfg.instances || [];
-      }
-      
-      const reply = await runOneDomain({ userInput, domainName: dname, instances });
-      return { domain: dname, reply };
-    });
-
-    const results = (await Promise.all(tasks)).filter(Boolean);
-
-    console.log(`📊 [ORCHESTRATE] Results: ${results.length} domain(s) responded`);
-    
-    if (!results.length) return 'Nenašiel som vhodnú doménu na spracovanie požiadavky.';
-    if (results.length === 1) {
-      console.log(`✅ [ORCHESTRATE] Final reply (${results[0].reply?.length || 0} chars)`);
-      return results[0].reply || '';
-    }
-
-    // ak odpovedá viac domén, prehľadne rozdeľ
-    console.log(`✅ [ORCHESTRATE] Final reply (multi-domain, ${results.length} parts)`);
-    return results
-      .map(r => `### ${r.domain}\n\n${r.reply || '_bez odpovede_'}`)
-      .join('\n\n');
-  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -770,6 +657,137 @@ app.get(['/api/whoami', '/assistant/api/whoami'], async (req, res) => {
     });
   } catch (e) {
     logger.error('whoami endpoint failed', {
+      path: req.path,
+      status: 500,
+      error: e.message || String(e)
+    });
+    return res.status(500).json({ error: String(e.message || e) });
+  }
+});
+
+// ───────────────────────────────────────────────────────────────────────────────
+// MEMORY API - Get, delete, and manage profile memory
+// ───────────────────────────────────────────────────────────────────────────────
+
+// GET /api/memory - Retrieve memory summary and recent events for a profile
+app.get(['/api/memory', '/assistant/api/memory'], async (req, res) => {
+  try {
+    const { profile, actor: queryActor, limit } = req.query;
+    
+    // Resolve actor (from query or current session)
+    let actor = queryActor || resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
+    
+    if (!profile) {
+      return res.status(400).json({ error: 'profile parameter is required' });
+    }
+    
+    if (!cfg.memory?.enabled) {
+      return res.status(503).json({ error: 'Memory system is disabled' });
+    }
+    
+    // Fetch summary and recent events
+    const [summary, events, count] = await Promise.all([
+      memoryStore.getSummary({ actor, profileId: profile, cfg }),
+      memoryStore.getRecents({ actor, profileId: profile, limit: parseInt(limit) || 10, cfg }),
+      memoryStore.countEvents({ actor, profileId: profile, cfg })
+    ]);
+    
+    return res.json({
+      actor,
+      profile,
+      summary: summary || null,
+      events: events || [],
+      totalEvents: count
+    });
+  } catch (e) {
+    logger.error('memory GET endpoint failed', {
+      path: req.path,
+      status: 500,
+      error: e.message || String(e)
+    });
+    return res.status(500).json({ error: String(e.message || e) });
+  }
+});
+
+// DELETE /api/memory - Clear all events for a profile
+app.delete(['/api/memory', '/assistant/api/memory'], async (req, res) => {
+  try {
+    const { profile, actor: queryActor } = req.query;
+    
+    // Resolve actor (from query or current session)
+    let actor = queryActor || resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
+    
+    if (!profile) {
+      return res.status(400).json({ error: 'profile parameter is required' });
+    }
+    
+    if (!cfg.memory?.enabled) {
+      return res.status(503).json({ error: 'Memory system is disabled' });
+    }
+    
+    // Clear all events
+    const result = await memoryStore.clearEvents({ actor, profileId: profile, cfg });
+    
+    return res.json({
+      actor,
+      profile,
+      deleted: result.deleted,
+      message: `Cleared ${result.deleted} events for ${actor}/${profile}`
+    });
+  } catch (e) {
+    logger.error('memory DELETE endpoint failed', {
+      path: req.path,
+      status: 500,
+      error: e.message || String(e)
+    });
+    return res.status(500).json({ error: String(e.message || e) });
+  }
+});
+
+// POST /api/memory/summarize - Manually trigger summarization
+app.post(['/api/memory/summarize', '/assistant/api/memory/summarize'], async (req, res) => {
+  try {
+    const { profile, actor: queryActor } = req.query;
+    
+    // Resolve actor (from query or current session)
+    let actor = queryActor || resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
+    
+    if (!profile) {
+      return res.status(400).json({ error: 'profile parameter is required' });
+    }
+    
+    if (!cfg.memory?.enabled) {
+      return res.status(503).json({ error: 'Memory system is disabled' });
+    }
+    
+    // Trigger summarization
+    const result = await summarizeIfNeeded({
+      actor,
+      profileId: profile,
+      cfg,
+      store: memoryStore
+    });
+    
+    if (!result) {
+      return res.json({
+        actor,
+        profile,
+        message: 'Not enough events to summarize',
+        summarized: false
+      });
+    }
+    
+    return res.json({
+      actor,
+      profile,
+      summarized: true,
+      eventsProcessed: result.eventsProcessed,
+      eventsPruned: result.eventsPruned,
+      eventsKept: result.eventsKept,
+      summaryLength: result.summaryLength
+    });
+  } catch (e) {
+    logger.error('memory summarize endpoint failed', {
       path: req.path,
       status: 500,
       error: e.message || String(e)

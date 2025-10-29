@@ -33,7 +33,11 @@ function readInstanceConfig(instanceId) {
 
 export async function initDispatcher(globalCfg, opts = {}) {
   const only = opts.onlyInstances ? new Set([...opts.onlyInstances]) : null;
-  (globalCfg.instances || []).forEach(p => {
+  
+  // Use adapters if available, fallback to instances for backward compatibility
+  const sources = globalCfg.adapters || globalCfg.instances || [];
+  
+  sources.forEach(p => {
     if (!p?.id || !p?.type) return;
     if (only && !only.has(p.id)) return;
 

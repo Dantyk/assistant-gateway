@@ -179,45 +179,18 @@ async function handleSemanticMap(instancePath, instanceConfig, query, topK = 5) 
   return simpleSemanticMap(lex, query, topK);
 }
 
-// Nová funkcia pre domain-aware kategorizáciu
+// DEPRECATED: Legacy domain-aware search (no longer used since domains removed)
+// Always returns global_notes fallback
 async function suggestDomainCategories(query, globalConfig) {
-  const suggestions = [];
+  // Domain-based routing has been replaced by profile-based routing
+  // This function is kept for backward compatibility but always returns global_notes
+  console.warn('[notes-adapter] suggestDomainCategories is deprecated - use profile-based search instead');
   
-  // Použij domain routing logiku na identifikáciu relevantných domén
-  if (globalConfig?.domains_router?.semantic?.enabled) {
-    try {
-      const { pickDomains } = await import('../core/router/domain-router.mjs');
-      
-      const actor = { id: 'system' };
-      const domainNames = await pickDomains(query, globalConfig, actor);
-      
-      // Nájdeme domain objekty na základe názvov
-      for (const domainName of domainNames) {
-        const domainConfig = (globalConfig.domains || []).find(d => d.name === domainName);
-        if (domainConfig && domainConfig.knowledge?.notes_instances) {
-          suggestions.push({
-            domain: domainName,
-            notes_instances: domainConfig.knowledge.notes_instances,
-            confidence: 0.7  // pickDomains má vlastnú logiku scoring
-          });
-        }
-      }
-      
-    } catch (error) {
-      console.warn('[notes-adapter] Domain routing failed:', error.message);
-    }
-  }
-  
-  // Fallback: global_notes ak žiadne domény
-  if (suggestions.length === 0) {
-    suggestions.push({
-      domain: 'global',
-      notes_instances: ['global_notes'],
-      confidence: 0.3
-    });
-  }
-  
-  return suggestions;
+  return [{
+    domain: 'global',
+    notes_instances: ['global_notes'],
+    confidence: 0.3
+  }];
 }
 
 function searchIndex(instPath, instCfg, qvec, topK) {

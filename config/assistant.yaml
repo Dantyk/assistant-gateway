@@ -8,34 +8,10 @@ features:
   dry_run: false         # When true, dispatcher returns mock responses without executing
                          # Useful for testing, demos, or safe planning preview
 
+# User identification and roles configuration
+# See config/users.yaml for user mapping and role definitions
 auth:
-  # IP-based Single Sign-On (SSO)
-  # Maps IP addresses to user IDs for automatic authentication
-  # This prevents manual user selection in the UI
-  ip_to_user_map:
-    "192.168.1.74": "lubo"       # Ľubo's desktop
-    "192.168.1.100": "daniel"    # Daniel's laptop
-    "192.168.1.101": "mama"      # Mama's tablet
-  
-  # CIDR-based user mapping (for dynamic IPs)
-  ip_cidr_to_user:
-    - cidr: "192.168.1.10/32"
-      user: "danka"
-    - cidr: "192.168.1.200/29"   # Range 192.168.1.200-207
-      user: "guest"
-  
-  roles:
-    - id: "admin"
-      members_from:
-        - "header.X-User-ID in admins_list"
-        - "cookie.user_id in admins_list"
-        - "actor in admins_list"
-    - id: "parent"
-      members_from: ["global_notes.profile.${actor}.is_parent == true"]
-    - id: "guest"
-      members_from: ["ip in guest_cidr"]
-    - id: "kid"
-      members_from: ["global_notes.profile.${actor}.is_kid == true"]
+  users_config: "./config/users.yaml"  # External user/role configuration file
 
 # ============================================================================
 # REMOVED: Legacy domain-based policies (migrated to acl.roles below)
@@ -62,37 +38,9 @@ auth:
 #
 # New structure: See profiles and adapters sections below
 
-instances:
-  - id: "oh_home"
-    type: "openhab"
-    path: "./instances/openhab/oh_home"
-  - id: "oh_cabin"
-    type: "openhab"
-    path: "./instances/openhab/oh_cabin"
-  - id: "kidsweb"
-    type: "kidsweb"
-    path: "./instances/openwrt/kidsweb"
-  - id: "standardweb"
-    type: "openwrt"
-    path: "./instances/openwrt/standardweb"
-  - id: "global_notes"
-    type: "notes"
-    path: "./instances/notes/global_notes"
-
 # ============================================================================
 # NEW: Capability-based routing architecture
 # ============================================================================
-
-# Backward compatibility: map old domain names to new profiles
-_legacy:
-  domains_to_profiles:
-    my-smarthome: smarthome
-    my-intranet: intranet
-    general: global
-  profiles_to_domains:
-    smarthome: my-smarthome
-    intranet: my-intranet
-    global: general
 
 # Adapters (replaces instances in new architecture)
 # Each adapter provides specific capabilities
@@ -318,4 +266,28 @@ rate_limit:
   capacity: 20           # Max tokens per actor bucket
   refill_rate: 2         # Tokens added per refill interval
   refill_interval: 1000  # Refill interval in milliseconds (1s)
+
+# Memory configuration (per-profile rolling memory)
+memory:
+  enabled: true                    # Enable profile memory feature
+  redact_pii: false                # Redact PII from stored events
+  redact_ips: false                # Redact IP addresses (optional, subset of redact_pii)
+  
+  # Event management
+  summarize_after: 50              # Trigger summary after N events
+  keep_after_summary: 10           # Keep last N events after summarization
+  max_events_per_profile: 100      # Hard limit per profile
+  
+  # Prompt injection
+  recency_events: 5                # Number of recent events to include in prompt
+  semantic_top_k: 3                # Top K semantic search results
+  min_score: 0.3                   # Minimum similarity score for semantic search
+  
+  # Summarization
+  summarizer_model: "gpt-4o-mini"  # Model for event summarization
+  summarizer_max_tokens: 400       # Max tokens for summary output
+  
+  # Overlay memory
+  overlay_merge_on_close: true     # Merge overlay memory into profile when closing
+  overlay_clear_after_merge: true  # Clear overlay events after merge
 

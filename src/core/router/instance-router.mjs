@@ -1,12 +1,35 @@
+// ============================================================================
+// DEPRECATED: instance-router.mjs
+// ============================================================================
+// This module implements legacy domain-based instance routing.
+// **DO NOT USE IN NEW CODE**
+//
+// Replaced by: capability-based routing in planner.mjs
+// Migration guide: Use adapter registry and profile resolution instead
+// 
+// This file is kept only for backward compatibility and will be removed
+// in a future version.
+// ============================================================================
+
 import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
 import { embeddingService } from '../embedding/embedding-service.mjs';
 
+let _deprecationWarned = false;
+
+function warnDeprecation() {
+  if (!_deprecationWarned) {
+    console.warn('\x1b[33m[DEPRECATED]\x1b[0m instance-router.mjs is deprecated. Migrate to capability-based routing with adapters.');
+    _deprecationWarned = true;
+  }
+}
+
 /**
  * Auto-extract semantic candidates from instance configs/lexicons
  */
 async function extractCandidatesFromInstances(domainCfg, cfg) {
+  warnDeprecation();
   const candidates = [];
   
   for (const pluginId of (domainCfg.instances || [])) {
@@ -129,6 +152,7 @@ async function pickSingle(domainCfg, cfg, input, cachedInstance = null) {
 }
 
 export async function pickInstancesForDomain(domainCfg, cfg, input, cachedInstance = null) {
+  warnDeprecation();
   const instance = await pickSingle(domainCfg, cfg, input, cachedInstance);
   
   // If null, AI needs to decide - return null to signal this

@@ -77,7 +77,7 @@ function collectLabels(instPath, instCfg) {
     }
     
     const cfg = loadConfig();
-    const plugins = cfg.instances || [];
+    const plugins = cfg.adapters || cfg.instances || [];
     const semanticInstances = plugins.filter(p => p.type === 'openhab' || p.type === 'openwrt' || p.type === 'notes');
 
     if (!semanticInstances.length) {
