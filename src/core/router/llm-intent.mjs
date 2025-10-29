@@ -31,6 +31,8 @@ export async function classifyIntent({ input, actor, role, profileStack, registr
     
     // Debug: log catalogue to see what LLM gets
     console.log(`[LLM-Intent] Catalogue size: ${catalogue.length} capabilities`);
+    console.log(`[LLM-Intent] All capability IDs in catalogue:`, catalogue.map(c => c.id).join(', '));
+    
     const noteSetCap = catalogue.find(c => c.id === 'note.set');
     if (noteSetCap) {
       console.log(`[LLM-Intent] note.set examples:`, noteSetCap.examples);
@@ -38,6 +40,8 @@ export async function classifyIntent({ input, actor, role, profileStack, registr
     const notesListCap = catalogue.find(c => c.id === 'notes.list');
     if (notesListCap) {
       console.log(`[LLM-Intent] notes.list examples:`, notesListCap.examples);
+    } else {
+      console.log(`[LLM-Intent] ⚠️ notes.list NOT FOUND in catalogue!`);
     }
     
     // System prompt: explain the gateway, provide JSON schema
