@@ -1,5 +1,67 @@
 # Changelog
 
+## [2025-10-29] - Overlay Profiles Implementation
+
+### Added
+- **Overlay Profiles System** - Contextual prompt layers with auto-activation and TTL
+  - `config/schema/profile.schema.json` - Extended profile schema:
+    * `type` field: `"standard"` (default) or `"overlay"`
+    * `overlay` object with fields: `scope`, `ttl_seconds`, `aliases`, `auto_activate`, `end_keywords`
+  - `config/assistant.yaml` - Example overlay profile:
+    * `wifi-troubleshooting` overlay with auto-activation on wifi keywords
+    * TTL: 900s (15 min), scope: session
+    * End keywords: "koniec wifi", "hotovo wifi"
+  - `src/core/router/profile-resolver.mjs` - Overlay stack resolution:
+    * `resolveOverlayStack(actor, userInput, cfg, notesPlugin)` - Main resolution function
+      - Loads active overlays from notes storage
+      - Enforces TTL expiration
+      - Detects end keywords → removes overlays
+      - Detects auto-activation triggers (keywords/regex)
+      - Persists updated state to notes
+      - Returns array of active overlay profile objects with TTL info
+    * `activateOverlay(actor, overlayId, cfg, notesPlugin)` - Manual activation
+    * `deactivateOverlay(actor, overlayId, cfg, notesPlugin)` - Manual deactivation
+    * `clearOverlays(actor, notesPlugin)` - Clear all active overlays
+    * `getActiveOverlays(actor, notesPlugin)` - Get active overlays (without processing)
+  - `src/core/router/planner.mjs` - Overlay-aware routing:
+    * Calls `resolveOverlayStack()` before profile resolution
+    * Adds `overlays` array to `profileStack` object
+    * `scoreTagAffinity(adapterTags, profileStack)` - Layered tag scoring:
+      - Overlay tags weight: 1.0 (highest)
+      - Primary tags weight: 0.6
+      - Global tags weight: 0.3
+    * Overlay boost: +0.2 for candidates matching overlay tags
+    * Telemetry: `overlayCount`, `overlayIds`, `overlayStack` with TTL remaining
+  - `src/core/prompt/prompt-builder.mjs` - Overlay prompt integration:
+    * Overlay fragments assembled BEFORE primary/global
+    * Deduplication by file path and first heading
+    * HTML comments mark layers: `<!-- OVERLAY: id -->`, `<!-- PRIMARY: id -->`, `<!-- GLOBAL -->`
+  - `src/server.mjs` - Overlay NL commands:
+    * `parseOverlayCommand(input, actor, cfg, notesPlugin)` - Command parser
+    * Commands: `overlay help`, `overlay list`, `overlay on <id>`, `overlay off <id>`, `overlay clear`
+    * Runs BEFORE planner to process commands first
+    * `/api/whoami` endpoint enhanced with `activeOverlays` array (id, scope, ttlRemaining, startedAt)
+  - `test/test-profiles-overlay.mjs` - Overlay test suite:
+    * Test 1: Auto-activation by keywords
+    * Test 2: Planner with overlay preference (kidsweb selection)
+    * Test 3: End keywords deactivation
+    * Test 4: Manual activation/deactivation
+    * Test 5: TTL expiration (simulated)
+    * Test 6: Clear all overlays
+  - `prompts/overlays/wifi-troubleshooting.md` - Example overlay prompt template
+  - `docs/OVERLAY_PROFILES.md` - Complete overlay profiles guide (documentation)
+
+### Changed
+- `src/core/router/profile-resolver.mjs` - Refactored to ESM module structure
+- `config/assistant.yaml` - Added example `wifi-troubleshooting` overlay profile
+- Telemetry enhanced with overlay metadata in all planner decisions
+
+### Documentation
+- `docs/OVERLAY_PROFILES.md` - New comprehensive overlay guide
+- `CHANGELOG.md` - This entry
+
+---
+
 ## [2025-10-29] - Profile Inference & Documentation Modernization
 
 ### Added
