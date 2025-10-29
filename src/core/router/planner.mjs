@@ -691,10 +691,15 @@ async function buildRegistryFromAdapters(cfg) {
         // Get base capabilities from plugin
         if (typeof plugin.getCapabilities === 'function') {
           baseCaps = plugin.getCapabilities(adapter);
+          console.log(`[buildRegistry] ${adapterId}: loaded ${baseCaps.length} capabilities via getCapabilities()`);
         } else if (Array.isArray(plugin.BASE_CAPABILITIES)) {
           baseCaps = plugin.BASE_CAPABILITIES;
+          console.log(`[buildRegistry] ${adapterId}: loaded ${baseCaps.length} capabilities via BASE_CAPABILITIES`);
+        } else {
+          console.log(`[buildRegistry] ${adapterId}: plugin has no capabilities export`);
         }
       } catch (importError) {
+        console.log(`[buildRegistry] ${adapterId}: FAILED to import plugin:`, importError.message);
         logger.debug('Could not import plugin for capabilities', { 
           adapterId, 
           adapterType, 
