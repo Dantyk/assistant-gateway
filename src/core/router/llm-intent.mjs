@@ -144,10 +144,15 @@ export async function classifyIntent({ input, actor, role, profileStack, registr
 function buildCapabilityCatalogue(registry, llmConfig) {
   const maxCapabilities = llmConfig.max_capabilities || 40;
   
+  // Debug: log first item to see structure
+  if (registry.length > 0) {
+    console.log(`[LLM-Intent] Registry sample (first item):`, JSON.stringify(registry[0], null, 2));
+  }
+  
   // Extract capabilities with descriptions
   const capabilities = registry.slice(0, maxCapabilities).map(item => ({
-    id: item.capabilityId,
-    description: item.description || item.capabilityId,
+    id: item.capabilityId || item.id,
+    description: item.description || item.capabilityId || item.id,
     examples: item.examples?.slice(0, 3) || [],
     adapterIds: item.adapterIds || []
   }));
