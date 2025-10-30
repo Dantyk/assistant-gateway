@@ -139,5 +139,57 @@ call_tool(plugin="notes", instance="global_notes", op="notes_search",
 
 **Konvencia kľúčov:**
 - `my-intranet:preferred_instance` - Preferovaná inštancia (kidsweb/standardweb)
-- `my-intranet:device_<hostname>` - Informácie o zariadení
+- `my-intranet:device_<hostname>` - Informácie o zariadení (friendly name, popis)
 - `my-intranet:blocked_<ip>` - Dôvod blokovania IP
+
+## Párovanie dát o zariadeniach - KRITICKÉ PRAVIDLÁ ⚠️
+
+**Pri zobrazovaní spotrieb/kvót zariadení POSTUPUJ PRESNE:**
+
+1. **Získaj všetky 3 zdroje dát:**
+   ```javascript
+   // 1. Friendly names zariadení z notes
+   call_tool(plugin="notes", instance="global_notes", op="notes_search",
+             args={"prefix": "my-intranet:device_"})
+   
+   // 2. Zoznam aktívnych zariadení (MAC, IP, hostname)
+   call_tool(plugin="kidsweb", instance="kidsweb", op="net_list")
+   
+   // 3. Spotreby/kvóty (IP, minúty, limit)
+   call_tool(plugin="kidsweb", instance="kidsweb", op="quota_status")
+   ```
+
+2. **Párovanie dát - POSTUPUJ OPATRNE:**
+   - **Primárny kľúč**: `hostname` (napr. "DESKTOP-SV2363V", "Galaxy-A21s", "Eggman")
+   - **Sekundárny kľúč**: `IP adresa` (ALE pozor: IP sa môže meniť!)
+   - **NIE MAC**: MAC adresa sa nepoužíva v notes, iba v net_list
+   
+3. **Algoritmus párovania:**
+   ```
+   FOR každé zariadenie v quota_status (má IP, minúty, limit):
+     1. Nájdi hostname pre túto IP v net_list (IP → hostname)
+     2. Ak hostname nájdený:
+        - Použi hostname ako primárny identifikátor
+        - Vyhľadaj friendly name v notes: "my-intranet:device_<hostname>"
+     3. Ak hostname nenájdený:
+        - Zobraz iba IP adresu
+   ```
+
+4. **CHYBY ktorým sa VYHNI:**
+   ❌ **NEPOUŽÍVAJ MAC adresu** na hľadanie v notes (notes majú hostname)
+   ❌ **NEKOMBINUJ IP z rôznych zariadení** (skontroluj hostname match!)
+   ❌ **NEPREDPOKLADAJ stálu IP** (IP sa môže zmeniť pri reštarte)
+   ❌ **NEPREHOĎ minúty/limit** medzi zariadeniami
+
+5. **Príklad správneho výstupu:**
+   ```
+   Eggman (Dávidov mobil)
+   - IP: 192.168.40.188
+   - Spotreba: 33/58 minút (57%)
+   - MAC: e2:01:11:77:c5:78
+   ```
+
+6. **Ako debugovať párovanie:**
+   - Vždy spomeň hostname ako primárny identifikátor
+   - Pri pochybnostiach zobraz aj MAC adresu
+   - Ak hostname v notes neexistuje, zobraz len hostname z net_list

@@ -232,7 +232,7 @@ planner:
     model: "gpt-4o-mini"
     temperature: 0.1
     max_tokens: 256
-    max_capabilities: 40
+    max_capabilities: 500
     min_llm_confidence: 0.60      # Filter out weak LLM proposals (raised to 0.60)
     high_confidence_threshold: 0.70  # Trust LLM at this confidence even with weak keywords
     prefer_profile_tags: true      # Prioritize capabilities matching profile tags
