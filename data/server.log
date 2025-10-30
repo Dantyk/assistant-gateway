@@ -1,27 +1,10 @@
 🔍 Checking prerequisites...
 ✅ OPENAI_API_KEY configured
 ✅ ./config/assistant.yaml
-✅ ./prompts/system_prompt.md
 ✅ ./config/instances/global_notes.yaml
 ✅ ./data/instances/notes.db
 ✅ Prerequisites check completed
 
+[auth] Loaded users config from: /home/pi/assistant-gateway/config/users.yaml
+[auth] Users: 5, Roles: 4
 Server beží na http://localhost:7777  model=gpt-4o-mini
-
-🎯 [ORCHESTRATE] User input: "vypis spotrebu internetu na jednotlivych zariadeniach a komu zariadenie patria"
-👤 [ORCHESTRATE] Actor: ::ffff:192.168.1.74
-📂 [ORCHESTRATE] Picked domain(s): null (AI will decide)
-🔍 [ORCHESTRATE] Domain "my-intranet" → instances: null (AI will decide)
-
-🔧 [TOOL CALLS] AI made 3 tool call(s):
-  📞 call_tool(plugin="notes", instance="global_notes", op="notes_search", args={"prefix":"my-intranet:device_"})
-[notes-adapter] Vector store initialized: /home/pi/assistant-gateway/vectors.db (dim=1536)
-  ✅ Result: OK
-  📞 call_tool(plugin="kidsweb", instance="kidsweb", op="net_list", args={})
-  ✅ Result: OK
-  📞 call_tool(plugin="kidsweb", instance="kidsweb", op="quota_status", args={})
-  ✅ Result: OK
-
-📊 [ORCHESTRATE] Results: 1 domain(s) responded
-✅ [ORCHESTRATE] Final reply (667 chars)
-[0mPOST /assistant/api/command [32m200[0m 13727.184 ms - 741[0m
