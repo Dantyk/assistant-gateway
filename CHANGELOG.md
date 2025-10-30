@@ -1,5 +1,33 @@
 # Changelog
 
+## [2025-10-30] - TTS Configuration Refactoring
+
+### Changed
+- **TTS Configuration** - Moved to separate file for better modularity
+  - `config/tts.yaml` - Standalone TTS configuration file with detailed comments
+    * All TTS settings: `ip_mode`, `mac_mode`, `ssml`, `replacements`
+    * Slovak pronunciation examples and usage patterns
+    * Comprehensive inline documentation
+  - `config/assistant.yaml` - Now references external TTS config:
+    * `tts: "config/tts.yaml"` instead of inline object
+  - `src/core/loader.mjs` - Enhanced with config reference resolution:
+    * `resolveConfigReferences()` - Auto-loads referenced YAML files
+    * Detects `.yaml`/`.yml` file paths and replaces with loaded object
+    * Non-breaking fallback if referenced file doesn't exist
+  - Documentation updated:
+    * `docs/TTS_AUDIO_HINTS.md` - Updated config paths
+    * `docs/TTS_CUSTOM_REPLACEMENTS.md` - Updated config examples
+    * `docs/CONFIG_SCHEMA.md` - Updated TTS schema (string | object)
+    * `README.md` - Updated TTS configuration section
+
+### Added
+- `test/test-tts-config-load.mjs` - Integration test for external TTS config loading
+
+### Migration
+No breaking changes. Old inline TTS config still works, but external file is recommended.
+
+---
+
 ## [2025-10-29] - Overlay Profiles Implementation
 
 ### Added
