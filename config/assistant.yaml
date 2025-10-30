@@ -1,5 +1,11 @@
 instructions_root: "./prompts"
 
+# TTS (Text-to-Speech) audio hinting for better readability
+tts:
+  ip_mode: "last"   # How to read IP addresses: "last" (only last octet), "full" (entire IP), "mute" (replace with "IP adresa")
+  mac_mode: "mute"  # How to read MAC addresses: "mute" (replace with "MAC adresa"), "hint" (last 2 bytes)
+  ssml: false       # Use SSML tags (if TTS engine supports it) - currently disabled for Web Speech API
+
 # Feature flags
 features:
   planner_routing: true  # Enable new capability-based Planner routing (default: true)

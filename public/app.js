@@ -173,9 +173,10 @@ async function callAssistant(text) {
 
     if (data.status === 'completed') {
       const reply = data.reply || 'Hotovo.';
+      const ttsText = data.tts || reply;  // Use TTS-optimized text if available
       const html = marked.parse(reply);
       log(`<b>Asistent:</b> ${html}`);
-      speak(reply);
+      speak(ttsText);  // Speak the TTS-optimized version
       return;
     }
     if (['timeout','failed','cancelled','expired'].includes(data.status)) {

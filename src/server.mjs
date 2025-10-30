@@ -24,6 +24,7 @@ import { metrics, collectMetrics } from './core/telemetry/metrics.mjs';
 import { logger } from './core/telemetry/logger.mjs';
 import * as memoryStore from './core/memory/memory-store.mjs';
 import { summarizeIfNeeded } from './core/memory/memory-summarizer.mjs';
+import { audioHints, hasTechnicalContent } from './core/tts/audioHints.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -694,6 +695,18 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     const reply = await orchestrate(input, req);
     const durationMs = Date.now() - startTime;
     
+    // Apply TTS audio hints if text contains technical content
+    const ttsConfig = cfg?.tts || {};
+    let ttsReply = reply;
+    
+    if (reply && hasTechnicalContent(reply)) {
+      ttsReply = audioHints(reply, {
+        ipMode: ttsConfig.ip_mode || 'last',
+        macMode: ttsConfig.mac_mode || 'mute',
+        useSSML: ttsConfig.ssml || false
+      });
+    }
+    
     // Track successful request
     metrics.requests.inc({ action: 'command', adapter: 'orchestrate' });
     
@@ -703,10 +716,15 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
       actor,
       status: 200,
       duration_ms: durationMs,
-      reply_length: reply?.length || 0
+      reply_length: reply?.length || 0,
+      tts_applied: ttsReply !== reply
     });
     
-    return res.json({ status: 'completed', reply });
+    return res.json({ 
+      status: 'completed', 
+      reply,           // Original reply (for display)
+      tts: ttsReply    // TTS-optimized version (for speech)
+    });
   } catch (e) {
     // Track error
     metrics.errors.inc({ type: e.name || 'UnknownError' });
