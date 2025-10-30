@@ -25,12 +25,15 @@ OpenWrt router s rodičovskou kontrolou - rozširuje generický OpenWrt adapter 
 
 ### Správa limitov
 - `kids_set_limit` - Nastaviť časový limit (v minútach) pre konkrétnu IP
+  - **Argumenty**: `{ ip: "192.168.40.X", minutes: <číslo> }`
   - Volá: `GET /cgi-bin/kidsreport.sh?action=setlimit&ip=<IP>&limit=<minutes>`
-  - Príklad: "nastav 2 hodiny limitu pre tablet" → 120 minút
+  - Príklad: "nastav 2 hodiny limitu pre tablet" → `{ ip: "192.168.40.188", minutes: 120 }`
+  - ⚠️ **KRITICKÉ**: Argument je `minutes`, nie `limit`!
   
 - `kids_set_default_limit` - Nastaviť predvolený limit pre všetky zariadenia
+  - **Argumenty**: `{ minutes: <číslo> }`
   - Volá: `GET /cgi-bin/kidsreport.sh?action=setlimit&ip=default&limit=<minutes>`
-  - Príklad: "predvolený limit 3 hodiny" → 180 minút
+  - Príklad: "predvolený limit 3 hodiny" → `{ minutes: 180 }`
 
 ### Blokovanie/odblokovanie
 - `kids_block` - Zablokovať prístup pre IP adresu
@@ -144,8 +147,9 @@ OpenWrt router s rodičovskou kontrolou - rozširuje generický OpenWrt adapter 
 ### HTTP operácie
 - "štatistiky", "report", "top domény" → `kids_report`
 - "štatistiky pre [zariadenie]" → semantic lookup → `kids_report_ip`
-- "nastav limit [čas] pre [zariadenie]" → `kids_set_limit`
-- "predvolený limit [čas]" → `kids_set_default_limit`
+- "nastav limit [čas] pre [zariadenie]" → `kids_set_limit` s `{ ip: "...", minutes: číslo }`
+  - ⚠️ Argument je **`minutes`** (nie `limit`!)
+- "predvolený limit [čas]" → `kids_set_default_limit` s `{ minutes: číslo }`
 - "zablokuj [zariadenie]" → `kids_block` (vyžaduje potvrdenie!)
 - "odblokuj [zariadenie]" → `kids_unblock`
 
