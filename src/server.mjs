@@ -703,7 +703,8 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
       ttsReply = audioHints(reply, {
         ipMode: ttsConfig.ip_mode || 'last',
         macMode: ttsConfig.mac_mode || 'mute',
-        useSSML: ttsConfig.ssml || false
+        useSSML: ttsConfig.ssml || false,
+        replacements: ttsConfig.replacements || {}
       });
     }
     

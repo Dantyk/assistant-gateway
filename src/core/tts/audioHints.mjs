@@ -9,13 +9,15 @@
  * @param {string} options.ipMode - "last" (iba posledný oktet), "full" (celá IP), "mute" (nahraď textom)
  * @param {string} options.macMode - "mute" (nahraď textom "MAC"), "hint" (skráť)
  * @param {boolean} options.useSSML - Použiť SSML tagy (ak TTS podporuje)
+ * @param {object} options.replacements - Custom text replacements { "pattern": "replacement" }
  * @returns {string} Upravený text pre TTS
  */
 export function audioHints(text, options = {}) {
   const {
     ipMode = 'last',
     macMode = 'mute',
-    useSSML = true
+    useSSML = true,
+    replacements = {}
   } = options;
 
   let result = text;
@@ -97,20 +99,49 @@ export function audioHints(text, options = {}) {
   result = result.replace(/^#+\s+/gm, '');
 
   // ─────────────────────────────────────────────────────────────────────────
-  // 4. Technické skratky (voliteľné rozšírenie)
+  // 4. Custom replacements (z konfigurácie)
   // ─────────────────────────────────────────────────────────────────────────
   
-  // Nahraď časté technické výrazy čitateľnejšími verziami
-  result = result.replace(/\bSSID\b/g, 'es-es-ai-dé');
-  result = result.replace(/\bWiFi\b/gi, 'vaj-faj');
-  result = result.replace(/\bDHCP\b/g, 'dé-há-cé-pé');
-  result = result.replace(/\bVPN\b/g, 'vé-pé-en');
-  result = result.replace(/\bAPI\b/g, 'a-pé-i');
-  result = result.replace(/\bHTTP\b/g, 'há-té-té-pé');
-  result = result.replace(/\bSSH\b/g, 'es-es-há');
+  // Aplikuj custom replacements z config
+  if (replacements && Object.keys(replacements).length > 0) {
+    for (const [pattern, replacement] of Object.entries(replacements)) {
+      // Case-insensitive word boundary match
+      const regex = new RegExp(`\\b${pattern}\\b`, 'gi');
+      result = result.replace(regex, replacement);
+    }
+  }
+  
+  // ─────────────────────────────────────────────────────────────────────────
+  // 5. Technické skratky (predvolené - ak nie sú v custom replacements)
+  // ─────────────────────────────────────────────────────────────────────────
+  
+  // Predvolené technické výrazy so slovenskou výslovnosťou
+  // Aplikujú sa len ak neboli definované v custom replacements
+  const defaults = {
+    'WiFi': 'vífaj',
+    'SSID': 'esید',
+    'DHCP': 'déhácépé',
+    'VPN': 'vépéen',
+    'API': 'apéi',
+    'HTTP': 'hátétépé',
+    'HTTPS': 'hátétépées',
+    'SSH': 'eséhá',
+    'DNS': 'déenés',
+    'URL': 'úerel',
+    'IP': 'ípé'
+  };
+  
+  // Aplikuj defaults len ak pattern nebol v custom replacements
+  const customPatterns = Object.keys(replacements).map(p => p.toLowerCase());
+  for (const [pattern, replacement] of Object.entries(defaults)) {
+    if (!customPatterns.includes(pattern.toLowerCase())) {
+      const regex = new RegExp(`\\b${pattern}\\b`, 'gi');
+      result = result.replace(regex, replacement);
+    }
+  }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // 5. Čistenie whitespace
+  // 6. Čistenie whitespace
   // ─────────────────────────────────────────────────────────────────────────
   
   // Odstráň viacnásobné medzery
