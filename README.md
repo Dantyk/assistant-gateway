@@ -223,15 +223,24 @@ Server automaticky optimalizuje text pre **Text-to-Speech** výstup:
 - **IP adresy**: Číta iba posledný oktet (napr. `192.168.40.188` → "koncovka 188")
 - **MAC adresy**: Úplne odstránené z hlasového výstupu
 - **Markdown**: Automaticky odstránený (`**bold**`, `[links]()`, atď.)
-- **Technické skratky**: Foneticky upravené (WiFi → vaj-faj, SSID → es-es-ai-dé)
+- **Technické skratky**: Slovenská výslovnosť (WiFi → vífaj, SSID → esíde)
+- **Konfigurovateľné**: Vlastné nahradenia cez `config/tts.yaml`
 
-### Konfigurácia (`config/assistant.yaml`)
+### Konfigurácia
 
+**`config/assistant.yaml`:**
 ```yaml
-tts:
-  ip_mode: "last"   # "last" (posledný oktet), "full" (celá IP), "mute" (text "IP adresa")
-  mac_mode: "mute"  # "mute" (odstráň), "hint" (posledné 2 bajty)
-  ssml: false       # SSML značky (pre pokročilé TTS enginy)
+tts: "config/tts.yaml"
+```
+
+**`config/tts.yaml`:**
+```yaml
+ip_mode: "last"   # "last" (posledný oktet), "full" (celá IP), "mute" (text "IP adresa")
+mac_mode: "mute"  # "mute" (odstráň), "hint" (posledné 2 bajty)
+ssml: false       # SSML značky (pre pokročilé TTS enginy)
+replacements:     # Vlastné výslovnosti
+  OpenWrt: "openvert"
+  Router: "rúter"
 ```
 
 ### API Response

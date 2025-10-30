@@ -23,28 +23,32 @@
 
 ### 2. Konfigurovateľné replacements
 
-Teraz môžete definovať vlastné nahradenia v `config/assistant.yaml`:
+Teraz môžete definovať vlastné nahradenia v `config/tts.yaml`:
 
 ```yaml
-tts:
-  ip_mode: "last"
-  mac_mode: "mute"
-  ssml: false
-  
-  replacements:
-    OpenWrt: "openvert"
-    Raspberry: "raspbéri"
-    Default: "defolt"
-    Router: "rúter"
-    Server: "server"
-    Gateway: "gétvej"
+ip_mode: "last"
+mac_mode: "mute"
+ssml: false
+
+replacements:
+  OpenWrt: "openvert"
+  Raspberry: "raspbéri"
+  Default: "defolt"
+  Router: "rúter"
+  Server: "server"
+  Gateway: "gétvej"
+```
+
+**Odkaz v `config/assistant.yaml`:**
+```yaml
+tts: "config/tts.yaml"
 ```
 
 ## Ako to funguje
 
 ### Priorita aplikácie:
 
-1. **Custom replacements** (z `config/assistant.yaml`)
+1. **Custom replacements** (z `config/tts.yaml`)
 2. **Predvolené replacements** (z kódu)
 3. **Originálny text** (ak nie je nájdené žiadne pravidlo)
 
@@ -147,7 +151,7 @@ curl -X POST http://192.168.1.195:7777/assistant/api/command \
 
 ## Aktualizácia za behu
 
-**Zmeny v `config/assistant.yaml` vyžadujú reštart servera:**
+**Zmeny v `config/tts.yaml` vyžadujú reštart servera:**
 
 ```bash
 ssh pi@192.168.1.195 "bash /home/pi/assistant-gateway/restart-server.sh"
@@ -180,7 +184,8 @@ ssh pi@192.168.1.195 "bash /home/pi/assistant-gateway/restart-server.sh"
 
 - **Implementácia:** `src/core/tts/audioHints.mjs`
 - **Server integrácia:** `src/server.mjs`
-- **Konfigurácia:** `config/assistant.yaml`
+- **Konfigurácia:** `config/tts.yaml`
+- **Odkaz na config:** `config/assistant.yaml` (riadok `tts: "config/tts.yaml"`)
 - **Dokumentácia:** `docs/TTS_AUDIO_HINTS.md`
 
 ## Commit

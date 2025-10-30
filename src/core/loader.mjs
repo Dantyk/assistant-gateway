@@ -25,13 +25,41 @@ export function expandEnvInObject(obj) {
   return obj;
 }
 
+/**
+ * Resolves config references - if a key's value is a string path to .yaml file,
+ * loads that file and replaces the string with the loaded object.
+ * @param {object} cfg - Config object with potential file references
+ * @returns {object} Config with resolved file references
+ */
+function resolveConfigReferences(cfg) {
+  if (!cfg || typeof cfg !== 'object') return cfg;
+  
+  const resolved = { ...cfg };
+  for (const [key, value] of Object.entries(resolved)) {
+    // If value is a string ending with .yaml or .yml, try to load it as config file
+    if (typeof value === 'string' && /\.(yaml|yml)$/i.test(value)) {
+      try {
+        const abs = path.resolve(ROOT, value);
+        if (fs.existsSync(abs)) {
+          resolved[key] = loadYamlFile(abs);
+        }
+      } catch (err) {
+        // If loading fails, keep original string value (non-breaking)
+        console.warn(`Warning: Could not load referenced config file: ${value}`, err.message);
+      }
+    }
+  }
+  return resolved;
+}
+
 export function loadConfig() {
   const CAND = ['config/assistant.yaml', 'assistant.config.yaml', 'assistant.config.yml'];
   for (const f of CAND) {
     const abs = path.resolve(ROOT, f);
     if (fs.existsSync(abs)) {
       const cfg = loadYamlFile(abs) || {};
-      return expandEnvInObject(cfg);
+      const expanded = expandEnvInObject(cfg);
+      return resolveConfigReferences(expanded);
     }
   }
   throw new Error('config/assistant.yaml not found');

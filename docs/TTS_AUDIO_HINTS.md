@@ -82,10 +82,17 @@ Foneticky upravené pre slovenčinu:
 ### `config/assistant.yaml`
 
 ```yaml
-tts:
-  ip_mode: "last"   # "last" | "full" | "mute"
-  mac_mode: "mute"  # "mute" | "hint"
-  ssml: false       # SSML značky (pokročilé, Web Speech API nepodporuje)
+# TTS konfigurácia je v samostatnom súbore
+tts: "config/tts.yaml"
+```
+
+### `config/tts.yaml`
+
+```yaml
+ip_mode: "last"   # "last" | "full" | "mute"
+mac_mode: "mute"  # "mute" | "hint"
+ssml: false       # SSML značky (pokročilé, Web Speech API nepodporuje)
+replacements: {}  # Vlastné nahradenia (pozri docs/TTS_CUSTOM_REPLACEMENTS.md)
 ```
 
 ### Predvolené hodnoty
@@ -298,7 +305,8 @@ if (ipMode === 'subnet') {
 - **Implementácia:** `src/core/tts/audioHints.mjs`
 - **Server integrácia:** `src/server.mjs` (riadky ~695-710)
 - **Klient:** `public/app.js` (riadok ~175)
-- **Konfigurácia:** `config/assistant.yaml` (sekcia `tts`)
+- **Konfigurácia:** `config/tts.yaml` (hlavný TTS config)
+- **Odkaz na config:** `config/assistant.yaml` (riadok `tts: "config/tts.yaml"`)
 - **Dokumentácia:** `docs/TTS_AUDIO_HINTS.md` (tento súbor)
 
 ## Licencia

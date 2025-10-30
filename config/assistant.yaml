@@ -1,20 +1,8 @@
 instructions_root: "./prompts"
 
-# TTS (Text-to-Speech) audio hinting for better readability
-tts:
-  ip_mode: "last"   # How to read IP addresses: "last" (only last octet), "full" (entire IP), "mute" (replace with "IP adresa")
-  mac_mode: "mute"  # How to read MAC addresses: "mute" (remove completely), "hint" (last 2 bytes)
-  ssml: false       # Use SSML tags (if TTS engine supports it) - currently disabled for Web Speech API
-  
-  # Custom text replacements for TTS (pattern → pronunciation)
-  # These override default technical term pronunciations
-  replacements:
-    # Slovak pronunciations for technical terms
-    # WiFi: "vífaj"           # Default: vífaj
-    # SSID: "esید"           # Default: esید
-    # OpenWrt: "openvert"     # Example: custom pronunciation
-    # Raspberry: "raspbéri"   # Example: Slovak pronunciation
-    # Default: "defolt"       # Example: override English word
+# TTS (Text-to-Speech) audio hinting configuration
+# See config/tts.yaml for detailed TTS settings
+tts: "config/tts.yaml"
 
 # Feature flags
 features:

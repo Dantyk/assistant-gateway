@@ -1,0 +1,59 @@
+# TTS (Text-to-Speech) Audio Hints Configuration
+# Optimalizácia textu pre hlasový výstup
+
+# IP adresy - ako čítať IP adresy v TTS výstupe
+# Možnosti: "last" | "full" | "mute"
+ip_mode: "last"
+# - "last": číta iba posledný oktet (napr. "192.168.40.188" → "koncovka 188")
+# - "full": číta celú IP adresu bez zmeny
+# - "mute": nahradí textom "IP adresa"
+
+# MAC adresy - ako čítať MAC adresy v TTS výstupe
+# Možnosti: "mute" | "hint"
+mac_mode: "mute"
+# - "mute": úplne odstráni MAC adresy z TTS výstupu (odporúčané)
+# - "hint": číta iba posledné 2 bajty (napr. "e2:01:11" → "MAC c5-78")
+
+# SSML značky - použiť SSML tagy pre pokročilé TTS enginy
+# Poznámka: Web Speech API SSML nepodporuje, ponechať false
+ssml: false
+
+# Custom text replacements - vlastné nahradenia pre TTS výslovnosť
+# Formát: pattern → výslovnosť
+# 
+# Pravidlá:
+# - Case-insensitive matching (WiFi, wifi, WIFI → všetky sa nahradia)
+# - Word boundary matching (nahradí len celé slová, nie časti)
+# - Custom replacements majú prednosť pred defaults
+#
+# Predvolené replacements (môžete ich prepísať):
+#   WiFi: "vífaj"
+#   SSID: "esíde"
+#   DHCP: "déhácépé"
+#   VPN: "vépéen"
+#   API: "apéi"
+#   HTTP: "hátétépé"
+#   HTTPS: "hátétépées"
+#   SSH: "eséhá"
+#   DNS: "déenés"
+#   URL: "úerel"
+#   IP: "ípé"
+
+replacements:
+  # Príklady vlastných nahradení:
+  # OpenWrt: "openvert"
+  # Raspberry: "raspbéri"
+  # Default: "defolt"
+  # Router: "rúter"
+  # Server: "server"
+  # Gateway: "gétvej"
+  # Monitoring: "monitoring"
+  # Backup: "zálohovánie"
+  
+  # Názvy zariadení (príklad):
+  # Eggman: "egmen"
+  # Galaxy: "galaksia"
+  
+  # Firmy/produkty (príklad):
+  # UniFi: "junifaj"
+  # Synology: "sinolodži"

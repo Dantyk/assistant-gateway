@@ -153,26 +153,41 @@ Hlavná schéma pre `config/assistant.yaml`.
 
 **Sections:**
 
-#### `tts` (object)
+#### `tts` (string | object)
 Text-to-Speech audio hinting konfigurácia.
 
+**Hodnota:**
+- **String (odporúčaný):** Cesta k externému YAML súboru s TTS konfiguráciou
+- **Object:** Priama TTS konfigurácia (deprecated, použite externý súbor)
+
+**Príklad (odporúčaný spôsob):**
+```yaml
+tts: "config/tts.yaml"
+```
+
+**Obsah `config/tts.yaml`:**
+```yaml
+ip_mode: "last"   # "last" | "full" | "mute"
+mac_mode: "mute"  # "mute" | "hint"
+ssml: false       # SSML značky (pokročilé TTS enginy)
+replacements:     # Vlastné výslovnosti (pattern → pronunciation)
+  OpenWrt: "openvert"
+  WiFi: "vífaj"
+```
+
 **Properties:**
-- `tts.ip_mode` (string) - Režim čítania IP adries
+- `ip_mode` (string) - Režim čítania IP adries
   - `"last"` - Číta iba posledný oktet (napr. "koncovka 188")
   - `"full"` - Číta celú IP adresu
   - `"mute"` - Nahradí textom "IP adresa"
-- `tts.mac_mode` (string) - Režim čítania MAC adries
+- `mac_mode` (string) - Režim čítania MAC adries
   - `"mute"` - Úplne odstráni MAC adresy z TTS výstupu (default)
   - `"hint"` - Číta iba posledné 2 bajty
-- `tts.ssml` (boolean) - Použiť SSML značky (pre pokročilé TTS enginy)
-
-**Príklad:**
-```yaml
-tts:
-  ip_mode: "last"
-  mac_mode: "mute"
-  ssml: false
-```
+- `ssml` (boolean) - Použiť SSML značky (pre pokročilé TTS enginy)
+- `replacements` (object) - Custom text replacements (pattern → pronunciation)
+  - Case-insensitive matching
+  - Word boundary matching
+  - Custom replacements override defaults
 
 **Implementácia:**
 - Server automaticky detekuje technický obsah (IP, MAC adresy)
