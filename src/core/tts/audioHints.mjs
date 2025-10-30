@@ -118,11 +118,11 @@ export function audioHints(text, options = {}) {
   // Predvolené technické výrazy so slovenskou výslovnosťou
   // Aplikujú sa len ak neboli definované v custom replacements
   const defaults = {
-    'WiFi': 'vífaj',
-    'SSID': 'esíde',
+    'WiFi': 'vífí',
+    'SSID': 'esesíde',
     'DHCP': 'déhácépé',
     'VPN': 'vépéen',
-    'API': 'apéi',
+    'API': 'api',
     'HTTP': 'hátétépé',
     'HTTPS': 'hátétépées',
     'SSH': 'eséhá',

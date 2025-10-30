@@ -198,27 +198,28 @@ function buildCallToolDef() {
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
-// Chat pre profileStack (capability-based routing)
+// Execute with profile stack (capability-based routing)
 // ───────────────────────────────────────────────────────────────────────────────
-async function runOneDomain({ userInput, instances, profileStack, actor }) {
-  console.log(`[runOneDomain] Called with:`, {
+async function runWithProfiles({ userInput, instances, profileStack, actor }) {
+  logger.debug('Running with profiles', {
     hasProfileStack: !!profileStack,
-    profileStackKeys: profileStack ? Object.keys(profileStack) : null,
+    primaryProfile: profileStack?.primary?.id,
+    globalProfile: profileStack?.global?.id,
     instances,
     actor
   });
   
-  // Validácia: profileStack je povinný
+  // Validation: profileStack is required
   if (!profileStack || Object.keys(profileStack).length === 0) {
-    throw new Error('[runOneDomain] profileStack is required - old domain-based routing has been removed');
+    throw new Error('[runWithProfiles] profileStack is required');
   }
   
   // Register required instances + global_notes
   const instancesToRegister = new Set([...(instances || []), 'global_notes']);
   await initDispatcher(cfg, { onlyInstances: instancesToRegister });
 
-  // System prompt z profileStack
-  console.log(`[runOneDomain] Using profileStack-based prompt`);
+  // System prompt from profileStack
+  logger.debug('Building prompt from profile stack');
   const system = buildPromptFromProfileStack(cfg, profileStack, instances);
 
   // Build memory fragment if enabled
@@ -462,12 +463,13 @@ Overlays are contextual prompt layers that auto-activate based on keywords and e
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
-// Orchestrácia: výber domén (aj multi-target), výber inštancií, spustenie paralelne
+// Orchestration: capability-based routing with profiles
 // ───────────────────────────────────────────────────────────────────────────────
 async function orchestrate(userInput, req) {
-  console.log(`\n🎯 [ORCHESTRATE] User input: "${redactUserInput(userInput)}"`);
-  let actor = resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
-  console.log(`👤 [ORCHESTRATE] Initial actor: ${actor}`);
+  logger.info('Orchestrate started', { input: redactUserInput(userInput) });
+  
+  let actor = resolveActor(req);
+  logger.debug('Resolved actor', { actor });
   
   // Get global_notes plugin for domain caching
   await initDispatcher(cfg, { onlyInstances: ['global_notes'] });
@@ -526,39 +528,27 @@ async function orchestrate(userInput, req) {
   const role = await resolveUserRole({ actor, req, notesPlugin }, cfg.auth);
   console.log(`🔐 [ORCHESTRATE] Resolved role: ${role}`);
   
-  // Build context for planner
-  const ctx = {
-    actor,
-    role,
-    priors: {
-      lastDomain: async (who) => {
-        if (!cfg.domains_router?.learning?.enabled || !who) return null;
-        const learning = cfg.domains_router.learning;
-        const key = learning.notes?.key?.replace('${actor}', who) || `profile.${who}.last_domain`;
-        try {
-          if (notesPlugin?.operations?.notes_get) {
-            const result = await notesPlugin.operations.notes_get({ key });
-            return result?.value || null;
-          }
-        } catch (error) {
-          console.warn('[orchestrate] Failed to load prior domain:', error.message);
-        }
-        return null;
-      }
-    }
-  };
-  
   // Check for overlay commands before planning
   const overlayCommandResult = await parseOverlayCommand(userInput, actor, cfg, notesPlugin);
   if (overlayCommandResult) {
-    console.log('🎭 [OVERLAY] Command processed:', overlayCommandResult.message);
+    logger.debug('Overlay command processed', { message: overlayCommandResult.message });
     return { action: 'answer', message: overlayCommandResult.message };
   }
   
-  // Use Planner (capability-based routing) - this is now the only path
-  console.log('🔀 [ORCHESTRATE] Using capability-based Planner...');
-  const planResult = await plan({ text: userInput, user: actor, context: { cfg, role, notesPlugin }, cfg });
-  console.log(`📂 [ORCHESTRATE] Planner result:`, JSON.stringify(planResult, null, 2));
+  // Use Planner (capability-based routing)
+  logger.debug('Starting capability-based planning');
+  const planResult = await plan({ 
+    text: userInput, 
+    user: actor, 
+    context: { cfg, role, notesPlugin }, 
+    cfg 
+  });
+  
+  logger.debug('Plan result', { 
+    action: planResult.action,
+    adapter: planResult.selectedAdapterId,
+    profile: planResult.selectedProfile
+  });
   
   // Handle Planner actions
   switch (planResult.action) {
@@ -571,26 +561,25 @@ async function orchestrate(userInput, req) {
           await saveLastProfile(actor, selectedProfile, cfg, notesPlugin);
         }
         
-        // No longer need domain mapping - profileStack has everything
         const instances = [selectedAdapterId];
         
-        // profileStack is in selectedCandidate, not at top level of planResult
+        // Get profileStack from plan result
         const profileStack = planResult.selectedCandidate?.profileStack || planResult.profileStack;
         
-        console.log(`[ORCHESTRATE] About to call runOneDomain with:`, {
+        logger.debug('Executing with profile stack', {
           hasProfileStack: !!profileStack,
-          profileStackKeys: profileStack ? Object.keys(profileStack) : null,
+          primaryProfile: profileStack?.primary?.id,
           actor
         });
         
-        // Use profileStack from planResult (domainName not needed anymore)
-        const reply = await runOneDomain({ 
+        const reply = await runWithProfiles({ 
           userInput, 
           instances, 
           profileStack,
           actor
         });
-        console.log(`✅ [ORCHESTRATE] Final reply (${reply?.length || 0} chars)`);
+        
+        logger.info('Request completed', { replyLength: reply?.length || 0 });
         return reply || '';
       }
       
@@ -644,13 +633,17 @@ async function orchestrate(userInput, req) {
           const instances = [firstAdapter];
           const profileStack = planResult.profileStack;
           
-          const reply = await runOneDomain({ 
+          const reply = await runWithProfiles({ 
             userInput, 
             instances, 
             profileStack,
             actor
           });
-          console.log(`✅ [ORCHESTRATE] Final reply (disamb auto-select, ${reply?.length || 0} chars)`);
+          
+          logger.info('Disambiguation auto-selected', { 
+            adapter: firstAdapter,
+            replyLength: reply?.length || 0 
+          });
           return reply || '';
         }
         
@@ -767,7 +760,7 @@ app.get(['/api/whoami', '/assistant/api/whoami'], async (req, res) => {
     } : null;
     
     // Resolve actor (cookie first, then IP)
-    let actor = resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
+    let actor = resolveActor(req);
     const clientIp = req.ip || req.socket?.remoteAddress;
     const hasCookie = parseCookie(req.headers?.cookie || '')['user_id'];
     
@@ -832,7 +825,7 @@ app.get(['/api/memory', '/assistant/api/memory'], async (req, res) => {
     const { profile, actor: queryActor, limit } = req.query;
     
     // Resolve actor (from query or current session)
-    let actor = queryActor || resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
+    let actor = queryActor || resolveActor(req);
     
     if (!profile) {
       return res.status(400).json({ error: 'profile parameter is required' });
@@ -872,7 +865,7 @@ app.delete(['/api/memory', '/assistant/api/memory'], async (req, res) => {
     const { profile, actor: queryActor } = req.query;
     
     // Resolve actor (from query or current session)
-    let actor = queryActor || resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
+    let actor = queryActor || resolveActor(req);
     
     if (!profile) {
       return res.status(400).json({ error: 'profile parameter is required' });
@@ -907,7 +900,7 @@ app.post(['/api/memory/summarize', '/assistant/api/memory/summarize'], async (re
     const { profile, actor: queryActor } = req.query;
     
     // Resolve actor (from query or current session)
-    let actor = queryActor || resolveActor(req, cfg?.domains_router?.learning?.actor_resolution?.order);
+    let actor = queryActor || resolveActor(req);
     
     if (!profile) {
       return res.status(400).json({ error: 'profile parameter is required' });
