@@ -119,7 +119,7 @@ export function audioHints(text, options = {}) {
   // Aplikujú sa len ak neboli definované v custom replacements
   const defaults = {
     'WiFi': 'vífaj',
-    'SSID': 'esید',
+    'SSID': 'esíde',
     'DHCP': 'déhácépé',
     'VPN': 'vépéen',
     'API': 'apéi',
