@@ -153,6 +153,34 @@ Hlavná schéma pre `config/assistant.yaml`.
 
 **Sections:**
 
+#### `tts` (object)
+Text-to-Speech audio hinting konfigurácia.
+
+**Properties:**
+- `tts.ip_mode` (string) - Režim čítania IP adries
+  - `"last"` - Číta iba posledný oktet (napr. "koncovka 188")
+  - `"full"` - Číta celú IP adresu
+  - `"mute"` - Nahradí textom "IP adresa"
+- `tts.mac_mode` (string) - Režim čítania MAC adries
+  - `"mute"` - Úplne odstráni MAC adresy z TTS výstupu (default)
+  - `"hint"` - Číta iba posledné 2 bajty
+- `tts.ssml` (boolean) - Použiť SSML značky (pre pokročilé TTS enginy)
+
+**Príklad:**
+```yaml
+tts:
+  ip_mode: "last"
+  mac_mode: "mute"
+  ssml: false
+```
+
+**Implementácia:**
+- Server automaticky detekuje technický obsah (IP, MAC adresy)
+- Aplikuje transformácie cez `src/core/tts/audioHints.mjs`
+- Vracia 2 polia: `reply` (originál) a `tts` (optimalizovaný)
+- Odstráňuje Markdown formátovanie (`**bold**`, `[links]()`, atď.)
+- Upravuje technické skratky (WiFi → vaj-faj, SSID → es-es-ai-dé)
+
 #### `adapters` (array)
 Zoznam všetkých adapterov v systéme. Každý musí byť validný podľa `adapter.schema.json`.
 

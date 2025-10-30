@@ -216,7 +216,41 @@ Content-Type: application/json
 
 ---
 
-## 🛠️ Development
+## � TTS Audio Hints
+
+Server automaticky optimalizuje text pre **Text-to-Speech** výstup:
+
+- **IP adresy**: Číta iba posledný oktet (napr. `192.168.40.188` → "koncovka 188")
+- **MAC adresy**: Úplne odstránené z hlasového výstupu
+- **Markdown**: Automaticky odstránený (`**bold**`, `[links]()`, atď.)
+- **Technické skratky**: Foneticky upravené (WiFi → vaj-faj, SSID → es-es-ai-dé)
+
+### Konfigurácia (`config/assistant.yaml`)
+
+```yaml
+tts:
+  ip_mode: "last"   # "last" (posledný oktet), "full" (celá IP), "mute" (text "IP adresa")
+  mac_mode: "mute"  # "mute" (odstráň), "hint" (posledné 2 bajty)
+  ssml: false       # SSML značky (pre pokročilé TTS enginy)
+```
+
+### API Response
+
+Server vracia 2 verzie textu:
+```json
+{
+  "status": "completed",
+  "reply": "**Eggman** - IP: 192.168.40.188 - MAC: e2:01:11:77:c5:78",
+  "tts": "Eggman - IP: koncovka 188"
+}
+```
+
+- `reply` - Originálny text pre zobrazenie (s formátovaním)
+- `tts` - Optimalizovaná verzia pre hlasový výstup
+
+---
+
+## �🛠️ Development
 
 ```bash
 # Install dependencies
