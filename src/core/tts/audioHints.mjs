@@ -51,10 +51,16 @@ export function audioHints(text, options = {}) {
   // ─────────────────────────────────────────────────────────────────────────
   
   if (macMode === 'mute') {
-    // Nahraď MAC adresu textom "MAC" alebo "MAC adresa"
+    // Odstráň celý riadok s MAC adresou (vrátane label)
+    // Formáty: "MAC: xx:xx:xx:xx:xx:xx" alebo "- MAC: xx:xx:xx:xx:xx:xx"
+    result = result.replace(
+      /\s*-?\s*MAC:\s*([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\s*/gi,
+      ''
+    );
+    // Odstráň MAC adresy ktoré nemajú label
     result = result.replace(
       /\b([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b/g,
-      'MAC adresa'
+      ''
     );
   } else if (macMode === 'hint') {
     // Prečítaj iba posledné 2 bajty (napr. "aa:bb:cc:dd:ee:ff" → "koncovka ee-ff")
