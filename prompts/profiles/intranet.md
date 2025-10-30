@@ -164,22 +164,51 @@ call_tool(plugin="notes", instance="global_notes", op="notes_search",
    - **Sekundárny kľúč**: `IP adresa` (ALE pozor: IP sa môže meniť!)
    - **NIE MAC**: MAC adresa sa nepoužíva v notes, iba v net_list
    
-3. **Algoritmus párovania:**
+3. **Algoritmus párovania - POSTUPUJ PRESNE TAKTO:**
    ```
+   // KROK 1: Vytvor mapu IP → hostname z net_list
+   netListMap = {}
+   FOR každé zariadenie v net_list:
+     netListMap[zariadenie.ip] = zariadenie.hostname
+   
+   // KROK 2: Pre každú IP v quota_status nájdi hostname a friendly name
+   results = []
    FOR každé zariadenie v quota_status (má IP, minúty, limit):
-     1. Nájdi hostname pre túto IP v net_list (IP → hostname)
-     2. Ak hostname nájdený:
-        - Použi hostname ako primárny identifikátor
-        - Vyhľadaj friendly name v notes: "my-intranet:device_<hostname>"
-     3. Ak hostname nenájdený:
-        - Zobraz iba IP adresu
+     ip = zariadenie.ip
+     minutes = zariadenie.minutes
+     limit = zariadenie.limit
+     
+     // Nájdi hostname pre túto IP
+     hostname = netListMap[ip]
+     
+     IF hostname existuje:
+       // Vyhľadaj friendly name v notes
+       friendlyName = notes["my-intranet:device_<hostname>"]
+       IF friendlyName existuje:
+         displayName = friendlyName + " (" + hostname + ")"
+       ELSE:
+         displayName = hostname
+     ELSE:
+       // Žiadny hostname pre túto IP
+       displayName = "Zariadenie " + ip
+     
+     // Pridaj do výsledkov
+     results.add({
+       name: displayName,
+       ip: ip,
+       minutes: minutes,
+       limit: limit
+     })
    ```
 
-4. **CHYBY ktorým sa VYHNI:**
-   ❌ **NEPOUŽÍVAJ MAC adresu** na hľadanie v notes (notes majú hostname)
-   ❌ **NEKOMBINUJ IP z rôznych zariadení** (skontroluj hostname match!)
-   ❌ **NEPREDPOKLADAJ stálu IP** (IP sa môže zmeniť pri reštarte)
-   ❌ **NEPREHOĎ minúty/limit** medzi zariadeniami
+4. **KRITICKÉ CHYBY ktorým sa VYHNI:**
+   ❌ **NEPOUŽÍVAJ MAC adresu** na hľadanie v notes (notes majú hostname, nie MAC)
+   ❌ **NIKDY NEPÁRUJ zariadenie z net_list, ktoré NEMÁ zhodu v quota_status!**
+      - Ak IP v quota_status je 192.168.40.139, použijedge iba hostname pre túto IP
+      - IGNORUJ iné zariadenia z net_list (napr. 192.168.40.173 ak nie je v quota_status)
+   ❌ **NEPREDPOKLADAJ stálu IP** (IP sa môže zmeniť pri reštarte, hostname je stály)
+   ❌ **NEPREHOĎ minúty/limit** medzi zariadeniami (vždy kontroluj IP match!)
+   ❌ **NEKOMBINUJ dáta z rôznych IP adries** (každá IP = samostatné zariadenie)
 
 5. **Príklad správneho výstupu:**
    ```
