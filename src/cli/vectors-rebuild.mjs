@@ -48,12 +48,31 @@ const resolvePath = (p) => {
   return path.resolve(path.dirname(instPath), p);
 };
 
-const notesDbPath = resolvePath(instConfig.storage?.notes_db);
-const vectorDbPath = resolvePath(instConfig.storage?.vector_db);
+// Try to get paths from storage section first, then fall back to connection/semantic
+let notesDbPath = instConfig.storage?.notes_db;
+let vectorDbPath = instConfig.storage?.vector_db;
+
+// Fallback: parse from connection.dsn and semantic.index_path
+if (!notesDbPath && instConfig.connection?.dsn) {
+  // Extract path from DSN like "file:./notes.db?mode=rwc"
+  const dsnMatch = instConfig.connection.dsn.match(/file:([^?]+)/);
+  if (dsnMatch) {
+    notesDbPath = dsnMatch[1].replace(/^\.\//, 'data/instances/');
+  }
+}
+
+if (!vectorDbPath && instConfig.semantic?.index_path) {
+  vectorDbPath = instConfig.semantic.index_path.replace(/^\.\//, 'data/instances/');
+}
+
+// Resolve to absolute paths
+notesDbPath = resolvePath(notesDbPath);
+vectorDbPath = resolvePath(vectorDbPath);
 
 if (!notesDbPath || !vectorDbPath) {
   console.error(`❌ Instance config missing storage paths`);
-  console.error(`   Required: storage.notes_db and storage.vector_db`);
+  console.error(`   Could not find notes DB or vector DB paths in config`);
+  console.error(`   Tried: storage.notes_db, connection.dsn, semantic.index_path`);
   process.exit(1);
 }
 
@@ -99,13 +118,23 @@ try {
   console.log(`🔄 Rebuilding embeddings...`);
   const notes = notesDb.prepare('SELECT id, key, value FROM notes').all();
   
-  // Dynamic import of embedding model
-  const { pipeline } = await import('@xenova/transformers');
-  const embedModel = instConfig.embedding?.model || 'Xenova/all-MiniLM-L6-v2';
-  const dimension = instConfig.embedding?.dimension || 384;
+  // Get embedding configuration
+  const embedModel = instConfig.semantic?.embedding_model || instConfig.embedding?.model || 'Xenova/all-MiniLM-L6-v2';
+  const dimension = instConfig.semantic?.vector_search?.dimension || instConfig.embedding?.dimension || 384;
   
   console.log(`   Model: ${embedModel}`);
   console.log(`   Dimension: ${dimension}\n`);
+  
+  // Check if using OpenAI embeddings
+  if (instConfig.semantic?.provider === 'openai') {
+    console.error(`❌ This tool only supports local embeddings (@xenova/transformers)`);
+    console.error(`   Your config uses provider: openai with model: ${embedModel}`);
+    console.error(`   Please use the API endpoint to reindex: POST /api/assistant { "input": "reindex vectors" }`);
+    process.exit(1);
+  }
+  
+  // Dynamic import of embedding model
+  const { pipeline } = await import('@xenova/transformers');
   
   const extractor = await pipeline('feature-extraction', embedModel);
   
