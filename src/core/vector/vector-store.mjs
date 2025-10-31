@@ -92,6 +92,37 @@ function initVectorStore(dbPath, dimension = 384, modelName = 'unknown') {
     console.log(`[vector-store] Migration: Backfilled created_at for ${backfilled.changes} rows`);
   }
   
+  // === DIMENSION GUARD: Detect model/dimension mismatch ===
+  const storedDimRow = db.prepare('SELECT DISTINCT dim FROM embeddings WHERE dim IS NOT NULL LIMIT 1').get();
+  const storedDim = storedDimRow?.dim;
+  
+  if (storedDim && storedDim !== dimension) {
+    const error = [
+      `Vector dimension mismatch: Database contains ${storedDim}-dimensional vectors, but config expects ${dimension}.`,
+      `Model: ${modelName}`,
+      ``,
+      `Remediation options:`,
+      `1. Delete DB and reindex: rm ${dbPath} && restart server`,
+      `2. Run reindex via API: POST /api/assistant { "input": "reindex vectors" }`,
+      `3. Update config to match stored dimension: ${dimension} → ${storedDim}`
+    ].join('\n');
+    
+    logger.error('Vector store: Dimension mismatch detected', {
+      storedDimension: storedDim,
+      expectedDimension: dimension,
+      model: modelName,
+      dbPath
+    });
+    throw new Error(error);
+  }
+  
+  logger.info('Vector store: Initialized', {
+    model: modelName,
+    dimension,
+    storedDimension: storedDim || 'none (empty DB)',
+    dbPath
+  });
+  
   // Create index for faster lookups
   db.prepare(`
     CREATE INDEX IF NOT EXISTS idx_embeddings_note_key 
