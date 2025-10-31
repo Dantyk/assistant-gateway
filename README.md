@@ -37,8 +37,8 @@ npm install
 npm start
 ```
 
-Server beží na: **http://localhost:7777**  
-Web klient: **http://localhost:7777/assistant/**
+Server beží na: **http://localhost:8088**  
+Web klient: **http://localhost:8088/assistant/**
 
 > **Poznámka k `models/` adresáru:**  
 > Pri prvom spustení sa ML modely (napr. `all-MiniLM-L6-v2`) **automaticky stiahnu** z HuggingFace Hub cez `@xenova/transformers`. Adresár `models/` slúži ako cache a **nie je súčasťou Git repozitára**.

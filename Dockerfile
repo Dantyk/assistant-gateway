@@ -12,9 +12,8 @@ COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev || npm i --omit=dev
 
 # Copy application code
-COPY assistant.config.yaml ./
+COPY config ./config
 COPY prompts ./prompts
-COPY instances ./instances
 COPY src ./src
 COPY public ./public
 
@@ -22,7 +21,7 @@ COPY public ./public
 RUN mkdir -p /app/data
 
 # Expose server port
-EXPOSE 7777
+EXPOSE 8088
 
 # Start server
 CMD ["node", "src/server.mjs"]
