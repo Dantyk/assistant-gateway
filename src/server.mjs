@@ -138,7 +138,7 @@ app.use(helmet({
 // CORS - strict whitelist with secure default
 const allowedOrigins = Array.isArray(serverCfg?.cors_allow_origins) && serverCfg.cors_allow_origins.length
   ? new Set(serverCfg.cors_allow_origins)
-  : new Set([`http://localhost:${process.env.PORT || 8088}`]);
+  : new Set([`http://localhost:${process.env.PORT || 7777}`]);
 
 app.use(cors({
   origin: (origin, cb) => {
@@ -1020,7 +1020,7 @@ app.get('/metrics', (req, res) => {
 app.get('/', (_req, res) => res.redirect('/assistant/'));
 
 // ───────────────────────────────────────────────────────────────────────────────
-const port = Number(process.env.PORT || 8088);
+const port = Number(process.env.PORT || 7777);
 const server = app.listen(port, () => console.log(`Server beží na http://localhost:${port}  model=${model}`));
 function shutdown(){ try { server.close(()=>process.exit(0)); } catch { process.exit(0); } }
 process.on('SIGINT', shutdown);

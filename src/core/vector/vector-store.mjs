@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import path from 'node:path';
 import fs from 'node:fs';
 import { embeddingService } from '../embedding/embedding-service.mjs';
+import { logger } from '../telemetry/logger.mjs';
 
 // Module-scoped singleton for database connection
 let _dbInstance = null;
