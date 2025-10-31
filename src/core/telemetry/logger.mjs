@@ -32,7 +32,7 @@ const format = process.env.LOG_FORMAT?.toLowerCase() === 'json' ? 'json' : 'text
  * Log a message with given level
  * @param {string} level - Log level (debug|info|warn|error)
  * @param {string} message - Log message
- * @param {object} meta - Additional metadata
+ * @param {object} meta - Additional metadata (if contains correlationId, it's preserved)
  */
 function log(level, message, meta = {}) {
   const levelNum = LOG_LEVELS[level] ?? LOG_LEVELS.info;
@@ -42,19 +42,25 @@ function log(level, message, meta = {}) {
   
   const timestamp = new Date().toISOString();
   
+  // Include correlationId if present in meta
+  const logMeta = { ...meta };
+  if (meta.correlationId) {
+    logMeta.correlationId = meta.correlationId;
+  }
+  
   if (format === 'json') {
     // Structured JSON logging
     const logEntry = {
       timestamp,
       level,
       message,
-      ...meta
+      ...logMeta
     };
     console.log(JSON.stringify(logEntry));
   } else {
     // Human-readable text
-    const metaStr = Object.keys(meta).length > 0 
-      ? ' ' + JSON.stringify(meta) 
+    const metaStr = Object.keys(logMeta).length > 0 
+      ? ' ' + JSON.stringify(logMeta) 
       : '';
     const prefix = {
       debug: '🐛',

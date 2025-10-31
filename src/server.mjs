@@ -134,6 +134,15 @@ const app = express();
 app.disable('x-powered-by');
 if (serverCfg.trust_proxy) app.set('trust proxy', 1);
 
+// Correlation ID middleware (attach to every request)
+import { randomUUID } from 'node:crypto';
+app.use((req, res, next) => {
+  const cid = req.header('x-correlation-id') || randomUUID();
+  req.correlationId = cid;
+  res.setHeader('x-correlation-id', cid);
+  next();
+});
+
 // Optional prom-client HTTP middleware
 if (httpReqHistogram) {
   app.use((req, res, next) => {
@@ -744,6 +753,7 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     const startTime = Date.now();
     
     logger.info('Incoming request', {
+      correlationId: req.correlationId,
       path: req.path,
       method: req.method,
       actor,
@@ -771,6 +781,7 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     metrics.requests.inc({ action: 'command', adapter: 'orchestrate' });
     
     logger.info('Request completed', {
+      correlationId: req.correlationId,
       path: req.path,
       method: req.method,
       actor,

@@ -105,30 +105,46 @@ policies:
 
 ---
 
-## ⏳ C) Correlation/Trace-ID (PENDING)
+## ✅ C) Correlation/Trace-ID (IMPLEMENTOVANÉ)
 
 **Účel:** Spojiť všetky logy jedného requestu cez correlation ID.
 
-**Plán:**
-- `src/server.mjs` - middleware generuje UUID, pridá header
-- `src/core/exec/dispatcher.mjs` - propaguje do ctx
-- `src/core/telemetry/logger.mjs` - auto-include v logoch
+**Zmeny:**
+1. **UPDATED:** `src/server.mjs`
+   - Middleware generuje UUID pre každý request (alebo použije klient header)
+   - `req.correlationId = cid`
+   - Response header: `x-correlation-id: {uuid}`
+   - Pridané do logov: 'Incoming request', 'Request completed'
 
-**Príklad:**
-```javascript
-// Request middleware
-app.use((req, res, next) => {
-  const cid = req.header('x-correlation-id') || randomUUID();
-  req.correlationId = cid;
-  res.setHeader('x-correlation-id', cid);
-  next();
-});
+2. **UPDATED:** `src/core/exec/dispatcher.mjs`
+   - Pridaný `correlationId` parameter do `dispatchToolCall()`
+   - Propaguje do adapter `handle()` ctx
+   - Adaptery môžu logovať s `ctx.correlationId`
 
-// Logger
-logger.info('Dispatching', { correlationId, actor, op });
+3. **UPDATED:** `src/core/telemetry/logger.mjs`
+   - Auto-preserve `meta.correlationId` ak je prítomné
+   - JSON format: `{"timestamp","level","message","correlationId","..."}`
+   - Text format: includes in meta JSON
+
+**Použitie:**
+```bash
+# Client môže poslať vlastný correlation ID
+curl -H "x-correlation-id: my-trace-123" http://localhost:7777/api/command \
+  -d '{"input": "..."}'
+
+# Response vracia rovnaký ID
+# x-correlation-id: my-trace-123
+
+# V logoch:
+# {"correlationId":"my-trace-123","actor":"lubo","op":"note_set"}
 ```
 
-**Status:** Not yet implemented
+**Výhody:**
+- Sledovanie requestu naprieč microservices
+- Debugging distribuovaných systémov
+- Grafana/Loki queries: `{correlationId="..."}`
+
+**Status:** ✅ DONE
 
 ---
 
@@ -241,7 +257,7 @@ import('./src/plugins/openwrt/openwrt-adapter.mjs').then(a => {
 - [x] All 3 adapters implement contract (notes, openwrt, openhab)
 - [x] Dispatcher validates and inits adapters
 - [x] ABAC policy layer (evalPolicies, dispatcher enforcement, schema, docs)
-- [ ] Correlation IDs
+- [x] Correlation IDs (middleware, dispatcher, logger auto-include)
 - [ ] Worker thread isolation
 - [ ] Job queue
 - [ ] Error model

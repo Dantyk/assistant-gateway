@@ -241,10 +241,10 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
 /**
  * Execute a tool call directly (without Planner).
  * For backward compatibility or when instance is explicitly specified.
- * args: { plugin, instance, op, args, actor, role, ip, capability }
+ * args: { plugin, instance, op, args, actor, role, ip, capability, correlationId }
  */
 export async function dispatchToolCall(args, globalCfg) {
-  const { plugin, instance, op, args: opArgs, actor, role, ip, capability } = args || {};
+  const { plugin, instance, op, args: opArgs, actor, role, ip, capability, correlationId } = args || {};
   if (!plugin || !instance || !op) {
     return { ok: false, error: 'plugin, instance, op are required' };
   }
@@ -298,6 +298,7 @@ export async function dispatchToolCall(args, globalCfg) {
       op,
       args: opArgs || {},
       globalCfg,
+      correlationId: correlationId || 'unknown',
     });
     return out;
   } catch (e) {
