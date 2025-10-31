@@ -99,7 +99,7 @@ export async function health(instanceConfig) {
     
     return { ok: true, message: 'Kidsweb adapter healthy (HTTP + SSH)' };
   } catch (err) {
-    return { ok: false, message: `Health check failed: ${err.message}` };
+    throw Errors.AdapterError('kidsweb', 'health', 'Health check failed', {}, err);
   }
 }
 
@@ -123,7 +123,7 @@ export async function handle(ctx) {
         const data = await httpGet(url, timeout);
         return { ok: true, data };
       } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
+        throw Errors.AdapterError('kidsweb', op, `Failed to fetch ${url}`, { url, n }, err);
       }
     }
     
@@ -155,37 +155,37 @@ export async function handle(ctx) {
     
     if (op === 'kids_set_default_limit') {
       const minutes = args?.minutes;
-      if (!minutes) return { ok: false, error: 'minutes required' };
+      if (!minutes) throw Errors.MissingField('minutes');
       const url = `${baseUrl}/cgi-bin/kidsreport.sh?action=setlimit&ip=default&limit=${minutes}`;
       try {
         const data = await httpGet(url, timeout);
         return { ok: true, minutes, data };
       } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
+        throw Errors.AdapterError('kidsweb', op, `Failed to fetch ${url}`, { url, minutes }, err);
       }
     }
     
     if (op === 'kids_block') {
       const ip = args?.ip;
-      if (!ip) return { ok: false, error: 'ip required' };
+      if (!ip) throw Errors.MissingField('ip');
       const url = `${baseUrl}/cgi-bin/kidsreport.sh?action=block&ip=${ip}`;
       try {
         const data = await httpGet(url, timeout);
         return { ok: true, ip, action: 'blocked', data };
       } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
+        throw Errors.AdapterError('kidsweb', op, `Failed to fetch ${url}`, { url, ip }, err);
       }
     }
     
     if (op === 'kids_unblock') {
       const ip = args?.ip;
-      if (!ip) return { ok: false, error: 'ip required' };
+      if (!ip) throw Errors.MissingField('ip');
       const url = `${baseUrl}/cgi-bin/kidsreport.sh?action=unblock&ip=${ip}`;
       try {
         const data = await httpGet(url, timeout);
         return { ok: true, ip, action: 'unblocked', data };
       } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
+        throw Errors.AdapterError('kidsweb', op, `Failed to fetch ${url}`, { url, ip }, err);
       }
     }
   }
@@ -229,14 +229,15 @@ export async function handle(ctx) {
     
     if (op === 'quota_set_limit') {
       const { target, minutes } = args || {};
-      if (!target || minutes == null) return { ok: false, error: 'target and minutes required' };
+      if (!target) throw Errors.MissingField('target');
+      if (minutes == null) throw Errors.MissingField('minutes');
       const t = String(target).toLowerCase();
       if (t !== 'default' && !/^\d{1,3}(\.\d{1,3}){3}$/.test(t)) {
-        return { ok: false, error: 'target must be IPv4 or "default"' };
+        throw Errors.InvalidField('target', t, 'IPv4 or "default"');
       }
       const min = parseInt(minutes, 10);
       if (!Number.isInteger(min) || min < 0) {
-        return { ok: false, error: 'minutes must be >= 0' };
+        throw Errors.InvalidField('minutes', minutes, '>= 0');
       }
       const { stdout, stderr } = await runSSH(ssh, `/usr/local/bin/kidsquota.sh set-limit ${t} ${min}`);
       return { ok: true, target: t, minutes: min, stdout, stderr };
@@ -244,10 +245,10 @@ export async function handle(ctx) {
     
     if (op === 'quota_get_limit') {
       const { target } = args || {};
-      if (!target) return { ok: false, error: 'target required' };
+      if (!target) throw Errors.MissingField('target');
       const t = String(target).toLowerCase();
       if (t !== 'default' && !/^\d{1,3}(\.\d{1,3}){3}$/.test(t)) {
-        return { ok: false, error: 'target must be IPv4 or "default"' };
+        throw Errors.InvalidField('target', t, 'IPv4 or "default"');
       }
       const { stdout, stderr } = await runSSH(ssh, `/usr/local/bin/kidsquota.sh get-limit ${t}`);
       return { ok: true, target: t, stdout, stderr };
@@ -256,10 +257,10 @@ export async function handle(ctx) {
     if (op === 'quota_whitelist') {
       const { action, ip } = args || {};
       if (!['add', 'del', 'list', 'clear'].includes(action)) {
-        return { ok: false, error: 'invalid action' };
+        throw Errors.InvalidField('action', action, 'add, del, list, or clear');
       }
       if ((action === 'add' || action === 'del') && (!ip || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip))) {
-        return { ok: false, error: 'valid IPv4 required for add/del' };
+        throw Errors.InvalidField('ip', ip, 'valid IPv4 for add/del');
       }
       const cmd = action === 'list' || action === 'clear'
         ? `/usr/local/bin/kidsquota.sh whitelist ${action}`
@@ -294,7 +295,7 @@ export async function handle(ctx) {
       const { ip } = args || {};
       const days = Number.isInteger(args?.days) ? args.days : 1;
       if (!ip || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
-        return { ok: false, error: 'valid IPv4 required' };
+        throw Errors.InvalidField('ip', ip, 'valid IPv4');
       }
       const { stdout, stderr } = await runSSH(ssh, `/usr/local/bin/kidsweb.sh top-ip ${ip} ${days}`);
       return { ok: true, ip, days, stdout, stderr };
@@ -304,7 +305,7 @@ export async function handle(ctx) {
       const { ip } = args || {};
       const min = Number.isInteger(args?.min) ? args.min : 10;
       if (!ip || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
-        return { ok: false, error: 'valid IPv4 required' };
+        throw Errors.InvalidField('ip', ip, 'valid IPv4');
       }
       const { stdout, stderr } = await runSSH(ssh, `/usr/local/bin/kidsweb.sh debug-ip ${ip} ${min}`);
       return { ok: true, ip, min, stdout, stderr };
@@ -331,10 +332,10 @@ export async function handle(ctx) {
     if (op === 'net_block') {
       const { ip } = args || {};
       if (!ip || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
-        return { ok: false, error: 'Neplatná IPv4' };
+        throw Errors.InvalidField('ip', ip, 'valid IPv4');
       }
       if (!ipAllowed(ip)) {
-        return { ok: false, error: 'IP nie je v povolenom rozsahu (192.168.40.x)' };
+        throw Errors.InvalidField('ip', ip, 'IP must be in allowed range (192.168.40.x)');
       }
       const { stdout, stderr } = await runSSH(ssh, `/usr/local/bin/kidsctl.sh block ${ip}`);
       return { ok: true, ip, stdout, stderr };
@@ -343,10 +344,10 @@ export async function handle(ctx) {
     if (op === 'net_unblock') {
       const { ip } = args || {};
       if (!ip || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
-        return { ok: false, error: 'Neplatná IPv4' };
+        throw Errors.InvalidField('ip', ip, 'valid IPv4');
       }
       if (!ipAllowed(ip)) {
-        return { ok: false, error: 'IP nie je v povolenom rozsahu (192.168.40.x)' };
+        throw Errors.InvalidField('ip', ip, 'IP must be in allowed range (192.168.40.x)');
       }
       const { stdout, stderr } = await runSSH(ssh, `/usr/local/bin/kidsctl.sh unblock ${ip}`);
       return { ok: true, ip, stdout, stderr };
