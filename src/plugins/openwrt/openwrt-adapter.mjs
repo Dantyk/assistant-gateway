@@ -223,6 +223,22 @@ export function getSSH(instanceConfig, instancePath) {
   if (!fs.existsSync(keyPath)) {
     throw new Error(`SSH key not found: ${keyPath}`);
   }
+  
+  // Security: Enforce host-key pinning in production
+  if (!insecure_hostkey && !known_hosts_file) {
+    throw new Error(
+      `SSH security violation: known_hosts_file is required when insecure_hostkey=false. ` +
+      `Add 'known_hosts_file: "./known_hosts"' to connection.ssh in ${instanceConfig.driver || 'instance'} config.`
+    );
+  }
+  
+  if (known_hosts_file && !fs.existsSync(known_hosts_file)) {
+    throw new Error(
+      `SSH security violation: known_hosts file not found: ${known_hosts_file}. ` +
+      `Run: ssh-keyscan ${host} > ${known_hosts_file}`
+    );
+  }
+  
   return { host, user, keyPath, timeout, known_hosts_file, insecure_hostkey };
 }
 

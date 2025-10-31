@@ -10,6 +10,7 @@ import rateLimit from 'express-rate-limit';
 import OpenAI from 'openai';
 
 import { loadConfig } from './core/loader.mjs';
+import { validateAssistantConfig } from './core/config/validator.mjs';
 import { loadUsersConfig } from './core/auth/load-users-config.mjs';
 import { initDispatcher, dispatchToolCall, dispatchViaPlan } from './core/exec/dispatcher.mjs';
 import { buildPromptFromProfileStack, getPromptForPlan, buildProfileMemoryFragment } from './core/prompt/prompt-builder.mjs';
@@ -59,6 +60,14 @@ console.log('✅ Prerequisites check completed\n');
 // Konfigurácia & OpenAI
 // ───────────────────────────────────────────────────────────────────────────────
 const cfg = loadConfig();
+
+// Validate configuration (fail-fast on schema errors)
+const { ok: cfgOk, errors: cfgErr } = validateAssistantConfig(cfg);
+if (!cfgOk) {
+  console.error('❌ Invalid assistant.yaml:', cfgErr);
+  process.exit(1);
+}
+console.log('✅ Configuration validated');
 
 // Load external users configuration
 if (cfg.auth?.users_config) {

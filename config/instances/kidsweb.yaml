@@ -10,7 +10,9 @@ connection:
     host: "${OPENWRT_HOST}"
     user: "root"
     key_path: "./secrets/instances/kidsweb_ssh_key_new"
+    known_hosts_file: "./secrets/instances/kidsweb_known_hosts"  # SSH host-key pinning (security)
     timeout_ms: 20000
+    # insecure_hostkey: true  # Nikdy nepoužívajte v produkcii! Iba pre vývoj.
 
 instructions_file: "./kidsweb.md"
 

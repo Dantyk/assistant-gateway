@@ -40,6 +40,16 @@ npm start
 Server beží na: **http://localhost:7777**  
 Web klient: **http://localhost:7777/assistant/**
 
+**Config validation:**
+- Configuration is validated on startup using JSON Schema (AJV)
+- Server exits immediately on schema errors (fail-fast)
+- Run `npm run validate:config` to validate without starting server
+
+**SSH security (host-key pinning):**
+- Production instances **must** set `known_hosts_file` in SSH config
+- Generate with: `ssh-keyscan <host> > config/instances/<instance>/known_hosts`
+- Never use `insecure_hostkey: true` in production (MITM risk)
+
 > **Poznámka k `models/` adresáru:**  
 > Pri prvom spustení sa ML modely (napr. `all-MiniLM-L6-v2`) **automaticky stiahnu** z HuggingFace Hub cez `@xenova/transformers`. Adresár `models/` slúži ako cache a **nie je súčasťou Git repozitára**.
 
