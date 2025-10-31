@@ -135,13 +135,21 @@ app.use(helmet({
   referrerPolicy: { policy: 'no-referrer' }
 }));
 
-// CORS (ak chceš striktne povoliť len pár originov)
-const allow = Array.isArray(serverCfg.cors_allow_origins) ? serverCfg.cors_allow_origins : [];
+// CORS - strict whitelist with secure default
+const allowedOrigins = Array.isArray(serverCfg?.cors_allow_origins) && serverCfg.cors_allow_origins.length
+  ? new Set(serverCfg.cors_allow_origins)
+  : new Set([`http://localhost:${process.env.PORT || 8088}`]);
+
 app.use(cors({
   origin: (origin, cb) => {
-    if (!origin || !allow.length || allow.includes(origin)) return cb(null, true);
-    return cb(new Error('CORS blocked'), false);
-  }
+    // Allow same-origin requests (no origin header)
+    if (!origin || allowedOrigins.has(origin)) {
+      return cb(null, true);
+    }
+    logger.warn('CORS blocked origin', { origin, allowedOrigins: Array.from(allowedOrigins) });
+    return cb(new Error(`CORS blocked: origin "${origin}" not in whitelist`), false);
+  },
+  credentials: true
 }));
 
 app.use(compression());
