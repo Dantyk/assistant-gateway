@@ -55,7 +55,7 @@ export function getPoolStats(instanceId) {
  */
 function spawnJob(modulePath, job, timeoutMs = 15000) {
   return new Promise((resolve) => {
-    const workerPath = path.resolve(__dirname, '../workers/adapter-worker.mjs');
+    const workerPath = path.resolve(__dirname, '../../workers/adapter-worker.mjs');
     
     let w;
     try {
