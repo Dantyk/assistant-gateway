@@ -8,6 +8,7 @@ import YAML from 'yaml';
 import Database from 'better-sqlite3';
 import { embeddingService } from '../../core/embedding/embedding-service.mjs';
 import { logger } from '../../core/telemetry/logger.mjs';
+import { Errors } from '../../core/errors/app-error.mjs';
 
 /**
  * Security: Validate identifier contains only safe characters
