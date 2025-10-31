@@ -51,26 +51,57 @@ console.log(status); // {ok: true, message: '...'}
 
 ---
 
-## ⏳ B) ABAC/Policy vrstva (PENDING)
+## ✅ B) ABAC/Policy vrstva (IMPLEMENTOVANÉ)
 
 **Účel:** Attribute-Based Access Control pre jemnozrnné oprávnenia.
 
-**Plán:**
-- `src/core/policy/abac.mjs` - `evalPolicies(policies, ctx)`
-- `src/core/exec/dispatcher.mjs` - enforce pred dispatch
-- `config/schema/assistant.schema.json` - policies schema
-- `README.md` - dokumentácia + príklady
+**Zmeny:**
+1. **NEW:** `src/core/policy/abac.mjs`
+   - `evalPolicies(policies, ctx)` - AND logic evaluation
+   - Podpora: roles, actors, instances, capabilities (wildcards), IP/CIDR, time windows
+   - Detailné error messages s dôvodom (role_denied, ip_denied, time_denied, etc.)
 
-**Príklad policy:**
+2. **UPDATED:** `src/core/exec/dispatcher.mjs`
+   - Import `evalPolicies`
+   - Enforcement v `dispatchToolCall()` pred handle()
+   - Returns 403 s reason a details pri deny
+   - Context: actor, role, instanceId, capability, ip, now
+
+3. **UPDATED:** `config/schema/assistant.schema.json`
+   - Pridaná `policies` array do root schema
+   - Validácia: CIDR pattern, time HH:MM pattern
+   - Všetky atribúty voliteľné (AND logic)
+
+4. **UPDATED:** `README.md`
+   - Nová sekcia "Policy (ABAC) - Fine-Grained Access Control"
+   - 3 príklady: admin WiFi, kids read-only, user-specific
+   - Test scenarios s curl príkladmi
+
+**Policy príklad:**
 ```yaml
 policies:
+  # Admin WiFi z LAN počas 8-22h
   - roles: [admin]
-    capabilities: [vectors.reindex, wifi.set]
+    capabilities: [wifi.set]
     ip_cidr: [192.168.1.0/24]
     time: {from: "08:00", to: "22:00"}
+  
+  # Kids read-only notes
+  - roles: [kid]
+    instances: [global_notes]
+    capabilities: [note.get, notes.*]
 ```
 
-**Status:** Not yet implemented
+**Supported wildcards:**
+- `*` - všetko
+- `lights.*` - všetky light operations
+- `*.set` - všetky set operations
+
+**Time windows:**
+- Overnight support: `{from: "22:00", to: "06:00"}`
+- Format: HH:MM (24-hour)
+
+**Status:** ✅ DONE
 
 ---
 
@@ -209,7 +240,7 @@ import('./src/plugins/openwrt/openwrt-adapter.mjs').then(a => {
 - [x] Adapter contract interface defined
 - [x] All 3 adapters implement contract (notes, openwrt, openhab)
 - [x] Dispatcher validates and inits adapters
-- [ ] ABAC policy layer
+- [x] ABAC policy layer (evalPolicies, dispatcher enforcement, schema, docs)
 - [ ] Correlation IDs
 - [ ] Worker thread isolation
 - [ ] Job queue

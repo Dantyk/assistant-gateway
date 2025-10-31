@@ -7,6 +7,7 @@ import { expandEnvInObject } from '../loader.mjs';
 import { plan } from '../router/planner.mjs';
 import { redact } from '../telemetry/redact.mjs';
 import { ensureAdapter } from '../contracts/adapter.mjs';
+import { evalPolicies } from '../policy/abac.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -240,10 +241,10 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
 /**
  * Execute a tool call directly (without Planner).
  * For backward compatibility or when instance is explicitly specified.
- * args: { plugin, instance, op, args }
+ * args: { plugin, instance, op, args, actor, role, ip, capability }
  */
 export async function dispatchToolCall(args, globalCfg) {
-  const { plugin, instance, op, args: opArgs } = args || {};
+  const { plugin, instance, op, args: opArgs, actor, role, ip, capability } = args || {};
   if (!plugin || !instance || !op) {
     return { ok: false, error: 'plugin, instance, op are required' };
   }
@@ -251,6 +252,30 @@ export async function dispatchToolCall(args, globalCfg) {
   const reg = REGISTRY[instance];
   if (!reg) return { ok: false, error: `instance not registered: ${instance}` };
   if (reg.type !== plugin) return { ok: false, error: `plugin mismatch: expected ${reg.type}, got ${plugin}` };
+
+  // ABAC Policy enforcement (if configured)
+  if (globalCfg.policies && globalCfg.policies.length > 0) {
+    const policyCtx = {
+      actor: actor || 'unknown',
+      role: role || 'guest',
+      instanceId: instance,
+      capability: capability || op, // fallback to op if no capability
+      ip: ip || '0.0.0.0',
+      now: new Date()
+    };
+    
+    const policyResult = evalPolicies(globalCfg.policies, policyCtx);
+    if (!policyResult.ok) {
+      console.warn('[dispatcher] Policy denied:', policyResult);
+      return {
+        ok: false,
+        error: 'Policy denied',
+        reason: policyResult.reason,
+        details: policyResult.details,
+        httpStatus: 403
+      };
+    }
+  }
 
   if (!assertOpAllowed(reg.config, op)) {
     const ops = reg.config?.ops || {};

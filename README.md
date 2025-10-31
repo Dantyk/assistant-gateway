@@ -446,6 +446,60 @@ Access metrics:
 curl http://localhost:7777/metrics
 ```
 
+### Policy (ABAC) - Fine-Grained Access Control
+
+**Attribute-Based Access Control** extends role-based permissions with contextual rules.
+
+**Example config (`config/assistant.yaml`):**
+```yaml
+policies:
+  # Admin WiFi operations only from local network during business hours
+  - description: "Admins can change WiFi only from LAN during 8-22"
+    roles: [admin]
+    capabilities: [wifi.set, wifi.get]
+    ip_cidr: [192.168.1.0/24]
+    time: {from: "08:00", to: "22:00"}
+  
+  # Kids can only query notes, never modify
+  - description: "Kids read-only notes access"
+    roles: [kid]
+    instances: [global_notes]
+    capabilities: [note.get, notes.list, notes.search]
+  
+  # Guest network management restricted to specific user
+  - description: "Only Daniel can manage guest network"
+    actors: [daniel]
+    capabilities: [wifi.set]
+    instances: [standardweb]
+```
+
+**Policy attributes (all optional, AND logic):**
+- `roles: []` - Allowed roles
+- `actors: []` - Specific users (exact match)
+- `instances: []` - Target instances
+- `capabilities: []` - Operations (supports wildcards: `lights.*`, `*.set`)
+- `ip_cidr: []` - IP ranges (CIDR notation)
+- `time: {from, to}` - Time window (HH:MM format, supports overnight)
+
+**Policy evaluation:**
+1. No policies = allow by default
+2. All conditions in a policy must pass (AND)
+3. First failing policy stops evaluation
+4. Returns 403 with detailed reason on deny
+
+**Test policies:**
+```bash
+# Denied by IP
+curl -X POST http://external-ip:7777/api/command \
+  -d '{"input": "change wifi password"}'
+# → 403: {"error": "Policy denied", "reason": "ip_denied"}
+
+# Denied by time window
+curl -X POST http://localhost:7777/api/command \
+  -d '{"input": "set wifi"}'  # at 23:00
+# → 403: {"reason": "time_denied", "details": {"window": {...}}}
+```
+
 ### Vector Database Maintenance
 
 If you encounter dimension mismatches after model changes:

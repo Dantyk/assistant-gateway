@@ -49,6 +49,52 @@
         "refill_rate": { "type": "number", "description": "Tokens added per refill interval" },
         "refill_interval": { "type": "number", "description": "Refill interval in milliseconds" }
       }
+    },
+    "policies": {
+      "type": "array",
+      "description": "ABAC (Attribute-Based Access Control) policies for fine-grained authorization",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "description": { "type": "string", "description": "Human-readable policy description" },
+          "roles": { 
+            "type": "array", 
+            "items": { "type": "string" },
+            "description": "Allowed roles (admin, parent, guest, etc.)"
+          },
+          "actors": { 
+            "type": "array", 
+            "items": { "type": "string" },
+            "description": "Allowed actors/users (exact match)"
+          },
+          "instances": { 
+            "type": "array", 
+            "items": { "type": "string" },
+            "description": "Allowed instance IDs"
+          },
+          "capabilities": { 
+            "type": "array", 
+            "items": { "type": "string" },
+            "description": "Allowed capabilities (supports wildcards: 'lights.*', '*.set')"
+          },
+          "ip_cidr": { 
+            "type": "array", 
+            "items": { "type": "string", "pattern": "^[0-9.:a-fA-F]+/[0-9]+$" },
+            "description": "Allowed IP ranges in CIDR notation (e.g., '192.168.1.0/24')"
+          },
+          "time": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$", "description": "Start time (HH:MM)" },
+              "to": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$", "description": "End time (HH:MM)" }
+            },
+            "required": ["from", "to"],
+            "description": "Allowed time window"
+          }
+        }
+      }
     }
   },
   "required": ["adapters", "profiles"]
