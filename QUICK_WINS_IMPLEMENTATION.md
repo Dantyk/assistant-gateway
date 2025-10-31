@@ -227,26 +227,129 @@ console.log(stats); // {concurrency: 2, inFlight: 1, queued: 3}
 
 ---
 
-## ⏳ E) Job queue (persistent retry) (PENDING)
+## ✅ E) Job queue (persistent retry) (IMPLEMENTOVANÉ)
 
 **Účel:** Perzistentná fronta pre dlhé operácie (reindex, bulk UCI).
 
-**Plán:**
-- `src/core/jobs/queue.mjs` - SQLite queue + retry logic
-- `src/server-jobs.mjs` - HTTP API (`POST /api/jobs`, `GET /api/jobs/:id`)
-- `data/jobs.db` - runtime database
+**Zmeny:**
+1. **NEW:** `src/core/jobs/queue.mjs`
+   - SQLite-based persistent queue (survives restarts)
+   - `initQueue(opts)` - initialize with config
+   - `registerRunner(type, fn)` - register job processors
+   - `enqueue(job)` - add job to queue
+   - `getJob(id)` - get job details
+   - `listJobs(filters)` - query jobs (status, type, limit)
+   - `cancelJob(id)` - cancel pending job
+   - `getStats()` - queue statistics
+   - `cleanupOldJobs(olderThanMs)` - delete old completed/failed jobs
+   - Retry with exponential backoff (5s base, max 5min)
+   - Concurrency control (default: 5 concurrent jobs)
+   - Priority support (higher = runs first)
+   - Scheduled jobs (run_after timestamp)
+   - Polling interval: 5s (configurable)
+
+2. **NEW:** `src/server-jobs.mjs`
+   - HTTP API router for job queue
+   - `POST /api/jobs` - enqueue new job
+   - `GET /api/jobs` - list jobs with filters
+   - `GET /api/jobs/:id` - get job details
+   - `DELETE /api/jobs/:id` - cancel job
+   - `GET /api/jobs-stats` - queue statistics
+   - `POST /api/jobs-cleanup` - cleanup old jobs
+   - `setupJobQueue(opts)` - initialize queue + runners
+   - `shutdownJobQueue()` - graceful shutdown
+   - Sample runners: `vectors.reindex`, `uci.bulk_commit`, `system.backup`
+
+3. **UPDATED:** `src/server.mjs`
+   - Import `setupJobQueue`, `shutdownJobQueue`
+   - Initialize job queue on startup with config
+   - Mount `/api/jobs*` routes
+   - Graceful shutdown with `shutdownJobQueue()`
+   - Config support: `jobs.db_path`, `jobs.poll_interval`, `jobs.max_retries`, `jobs.concurrency`
+
+4. **NEW:** `test/test-job-queue.mjs`
+   - Test 1: Basic job processing
+   - Test 2: Retry mechanism (optional, use --retry flag)
+   - Test 3: Concurrency control
+   - Test 4: Job listing and filtering
+   - Test 5: Cleanup old jobs
+
+**Job Queue Features:**
+- **Persistent storage:** SQLite database (data/jobs.db)
+- **Retry logic:** Exponential backoff (5s → 10s → 20s → ... → max 5min)
+- **Concurrency control:** Configurable max parallel jobs (default: 5)
+- **Priority:** Higher priority jobs run first
+- **Scheduled jobs:** Delay execution via `runAfter` timestamp
+- **Status tracking:** pending → running → completed|failed|cancelled
+- **Automatic polling:** 5s interval (configurable)
+- **Graceful shutdown:** Stops polling, closes DB
+
+**Config příklad:**
+```yaml
+jobs:
+  db_path: ./data/jobs.db
+  poll_interval: 5000      # 5s
+  max_retries: 3
+  concurrency: 5           # max 5 parallel jobs
+```
 
 **API príklad:**
 ```bash
 # Enqueue job
 curl -X POST http://localhost:7777/api/jobs \
-  -d '{"type":"vectors.reindex","payload":{"instance":"global_notes"}}'
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "vectors.reindex",
+    "payload": {"instance": "global_notes"},
+    "priority": 1,
+    "maxRetries": 3
+  }'
+
+# Response: {"ok": true, "jobId": "uuid", "message": "Job enqueued"}
 
 # Check status
-curl http://localhost:7777/api/jobs/123
+curl http://localhost:7777/api/jobs/{uuid}
+
+# Response: {"ok": true, "job": {...status, result...}}
+
+# List jobs
+curl http://localhost:7777/api/jobs?status=completed&limit=10
+
+# Get stats
+curl http://localhost:7777/api/jobs-stats
+
+# Response: {"ok": true, "stats": {pending: 2, running: 1, completed: 50, ...}}
+
+# Cancel job
+curl -X DELETE http://localhost:7777/api/jobs/{uuid}
+
+# Cleanup old jobs (7+ days)
+curl -X POST http://localhost:7777/api/jobs-cleanup \
+  -d '{"olderThanDays": 7}'
 ```
 
-**Status:** Not yet implemented
+**Registered Sample Runners:**
+1. `vectors.reindex` - Reindex vector embeddings for instance
+2. `uci.bulk_commit` - Apply bulk UCI changes to OpenWrt
+3. `system.backup` - Create system backup
+
+**Custom Runner Example:**
+```javascript
+import { registerRunner } from './core/jobs/queue.mjs';
+
+registerRunner('my.custom_job', async (payload) => {
+  // payload = data from enqueue()
+  const { target, options } = payload;
+  
+  // Do work...
+  await doSomethingAsync(target, options);
+  
+  // Return result (stored in DB)
+  return { success: true, processedItems: 123 };
+});
+```
+
+**Status:** ✅ DONE
 
 ---
 
@@ -315,7 +418,7 @@ import('./src/plugins/openwrt/openwrt-adapter.mjs').then(a => {
 - [x] ABAC policy layer (evalPolicies, dispatcher enforcement, schema, docs)
 - [x] Correlation IDs (middleware, dispatcher, logger auto-include)
 - [x] Worker thread isolation (worker-runner, adapter-worker, dispatcher routing, schema)
-- [ ] Job queue
+- [x] Job queue (SQLite queue, retry logic, HTTP API, sample runners, tests)
 - [ ] Error model
 
 ---

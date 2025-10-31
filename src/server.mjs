@@ -25,6 +25,7 @@ import { logger } from './core/telemetry/logger.mjs';
 import * as memoryStore from './core/memory/memory-store.mjs';
 import { summarizeIfNeeded } from './core/memory/memory-summarizer.mjs';
 import { audioHints, hasTechnicalContent } from './core/tts/audioHints.mjs';
+import jobsRouter, { setupJobQueue, shutdownJobQueue } from './server-jobs.mjs';
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -233,6 +234,24 @@ app.use('/api/', (_req, res, next) => { res.set('Cache-Control', 'no-store'); ne
 
 // Per-actor token bucket rate limiting (applied to all /api routes)
 app.use('/api/', rateLimitMiddleware(actorRateLimiter, resolveActor));
+
+// ───────────────────────────────────────────────────────────────────────────────
+// Job Queue Setup
+// ───────────────────────────────────────────────────────────────────────────────
+const jobQueueCfg = cfg.jobs || {};
+setupJobQueue({
+  dbPath: jobQueueCfg.db_path || './data/jobs.db',
+  pollInterval: jobQueueCfg.poll_interval || 5000,
+  maxRetries: jobQueueCfg.max_retries || 3,
+  concurrency: jobQueueCfg.concurrency || 5,
+});
+logger.info('Job queue initialized', { 
+  dbPath: jobQueueCfg.db_path || './data/jobs.db',
+  concurrency: jobQueueCfg.concurrency || 5,
+});
+
+// Mount job queue API routes
+app.use('/api', jobsRouter);
 
 // Metrics middleware (track all /api requests)
 app.use('/api/', (req, res, next) => {
@@ -1099,7 +1118,20 @@ app.get('/', (_req, res) => res.redirect('/assistant/'));
 // ───────────────────────────────────────────────────────────────────────────────
 const port = Number(process.env.PORT || 7777);
 const server = app.listen(port, () => console.log(`Server beží na http://localhost:${port}  model=${model}`));
-function shutdown(){ try { server.close(()=>process.exit(0)); } catch { process.exit(0); } }
+
+function shutdown() { 
+  console.log('🛑 Shutting down gracefully...');
+  shutdownJobQueue();
+  try { 
+    server.close(() => {
+      console.log('✅ Server closed');
+      process.exit(0);
+    }); 
+  } catch { 
+    process.exit(0); 
+  } 
+}
+
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
