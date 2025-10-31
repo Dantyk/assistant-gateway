@@ -7,6 +7,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import crypto from 'node:crypto';
 import { handle as handleOpenWrt, getSSH, runSSH } from '../../plugins/openwrt/openwrt-adapter.mjs';
+import { Errors } from '../../core/errors/app-error.mjs';
 
 // HTTP helper
 async function httpGet(url, timeoutMs = 10000) {
@@ -128,26 +129,27 @@ export async function handle(ctx) {
     
     if (op === 'kids_report_ip') {
       const ip = args?.ip;
-      if (!ip) return { ok: false, error: 'ip required' };
+      if (!ip) throw Errors.MissingField('ip');
       const url = `${baseUrl}/cgi-bin/kidsreport.sh?format=json&selip=${ip}`;
       try {
         const data = await httpGet(url, timeout);
         return { ok: true, ip, data };
       } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
+        throw Errors.AdapterError('kidsweb', op, `Failed to fetch ${url}`, { url }, err);
       }
     }
     
     if (op === 'kids_set_limit') {
       const ip = args?.ip;
       const minutes = args?.minutes;
-      if (!ip || !minutes) return { ok: false, error: 'ip and minutes required' };
+      if (!ip) throw Errors.MissingField('ip');
+      if (!minutes) throw Errors.MissingField('minutes');
       const url = `${baseUrl}/cgi-bin/kidsreport.sh?action=setlimit&ip=${ip}&limit=${minutes}`;
       try {
         const data = await httpGet(url, timeout);
         return { ok: true, ip, minutes, data };
       } catch (err) {
-        return { ok: false, error: `Failed to fetch ${url}: ${err.message}` };
+        throw Errors.AdapterError('kidsweb', op, `Failed to fetch ${url}`, { url, ip, minutes }, err);
       }
     }
     

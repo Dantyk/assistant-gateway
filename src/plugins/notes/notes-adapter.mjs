@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { embeddingService } from '../../core/embedding/embedding-service.mjs';
+import { Errors } from '../../core/errors/app-error.mjs';
 import { 
   initVectorStore, 
   upsertEmbedding, 
@@ -787,7 +788,7 @@ export async function health(instanceConfig) {
     const dbPath = path.resolve(instancePath, dsn.replace(/^file:/, '').split('?')[0].replace(/^\.\//, ''));
     
     if (!fs.existsSync(dbPath)) {
-      return { ok: false, message: `Database not found: ${dbPath}` };
+      throw Errors.ConfigError(`Database not found: ${dbPath}`);
     }
     
     // Try to open database
@@ -797,6 +798,6 @@ export async function health(instanceConfig) {
     
     return { ok: true, message: 'Notes adapter healthy' };
   } catch (err) {
-    return { ok: false, message: `Health check failed: ${err.message}` };
+    throw Errors.AdapterError('notes', 'health', 'Health check failed', {}, err);
   }
 }

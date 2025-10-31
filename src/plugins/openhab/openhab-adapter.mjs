@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import Database from 'better-sqlite3';
 import { embeddingService } from '../../core/embedding/embedding-service.mjs';
+import { Errors } from '../../core/errors/app-error.mjs';
 
 function abs(base, rel) { return path.resolve(base, rel); }
 function lc(s) { return String(s || '').toLowerCase(); }
@@ -213,7 +214,7 @@ export async function handle(ctx) {
 
   if (op === 'hab_get_item') {
     const { item, as_number = true } = args || {};
-    if (!item) return { ok: false, error: 'item required' };
+    if (!item) throw Errors.MissingField('item');
     const out = await habGetItem(conn, item);
     if (as_number && typeof out.number === 'number') {
       return { ok: true, item: out.item, value: out.number, raw: out.raw };
@@ -223,14 +224,15 @@ export async function handle(ctx) {
 
   if (op === 'hab_set_item') {
     const { item, value } = args || {};
-    if (!item || value == null) return { ok: false, error: 'item and value required' };
+    if (!item) throw Errors.MissingField('item');
+    if (value == null) throw Errors.MissingField('value');
     const out = await habSetItem(conn, item, value);
     return { ok: true, ...out };
   }
 
   if (op === 'semantic_map') {
     const { query, top_k = 5 } = args || {};
-    if (!query) return { ok: false, error: 'query required' };
+    if (!query) throw Errors.MissingField('query');
 
     // Prefer embeddings index, fallback na lexikon
     if (instanceConfig?.semantic?.provider) {
@@ -249,7 +251,7 @@ export async function handle(ctx) {
     return { ok: true, items };
   }
 
-  return { ok: false, error: `unknown op: ${op}` };
+  throw Errors.OperationNotAllowed(op, instanceConfig?.driver || 'openhab');
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -293,8 +295,8 @@ export async function health(instanceConfig) {
       return { ok: true, message: 'OpenHAB adapter healthy (REST API OK)' };
     }
     
-    return { ok: false, message: `REST API returned ${response.status}` };
+    throw Errors.ExternalAPIError('OpenHAB', response.status, `REST API returned ${response.status}`);
   } catch (err) {
-    return { ok: false, message: `Health check failed: ${err.message}` };
+    throw Errors.AdapterError(instanceConfig?.driver || 'openhab', 'health', 'Health check failed', {}, err);
   }
 }

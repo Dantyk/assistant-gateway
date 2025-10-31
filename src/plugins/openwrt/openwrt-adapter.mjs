@@ -260,7 +260,7 @@ export async function handle(ctx) {
       const data = JSON.parse(result.stdout);
       return { ok: true, data };
     } catch (err) {
-      return { ok: false, error: 'Failed to parse system info', raw: result.stdout };
+      throw Errors.AdapterError(instanceConfig?.driver || 'openwrt', op, 'Failed to parse system info', { stdout: result.stdout }, err);
     }
   }
   
@@ -273,14 +273,14 @@ export async function handle(ctx) {
       const data = JSON.parse(result.stdout);
       return { ok: true, interface: iface, data };
     } catch (err) {
-      return { ok: false, error: `Failed to get status for ${iface}`, raw: result.stdout };
+      throw Errors.AdapterError(instanceConfig?.driver || 'openwrt', op, `Failed to get status for ${iface}`, { stdout: result.stdout, interface: iface }, err);
     }
   }
   
   // UCI config show
   if (op === 'uci_show') {
     const section = args?.section;
-    if (!section) return { ok: false, error: 'section required (network, system, wireless, etc.)' };
+    if (!section) throw Errors.MissingField('section', { hint: 'network, system, wireless, etc.' });
     const cmd = `uci show ${section}`;
     const result = await runSSH(ssh, cmd);
     return { ok: true, section, stdout: result.stdout };
@@ -289,10 +289,10 @@ export async function handle(ctx) {
   // UCI config get
   if (op === 'uci_get') {
     const path = args?.path;
-    if (!path) return { ok: false, error: 'path required (e.g. network.lan.ipaddr)' };
+    if (!path) throw Errors.MissingField('path', { hint: 'e.g. network.lan.ipaddr' });
     const cmd = `uci get ${path}`;
     const result = await runSSH(ssh, cmd);
-    if (result.stderr) return { ok: false, error: result.stderr };
+    if (result.stderr) throw Errors.AdapterError(instanceConfig?.driver || 'openwrt', op, result.stderr, { path });
     return { ok: true, path, value: result.stdout };
   }
   
@@ -303,7 +303,10 @@ export async function handle(ctx) {
     const sectionRaw = args?.section;
     const serviceRaw = args?.service;
     if (!pathRaw || !value || !sectionRaw || !serviceRaw) {
-      return { ok: false, error: 'path, value, section, and service required' };
+      throw Errors.MissingField('path/value/section/service', { 
+        required: ['path', 'value', 'section', 'service'],
+        provided: { path: !!pathRaw, value: !!value, section: !!sectionRaw, service: !!serviceRaw }
+      });
     }
     
     // Security: Validate identifiers contain only safe characters
@@ -323,7 +326,7 @@ export async function handle(ctx) {
     const result = await runSSH(ssh, cmd);
     if (result.stderr) {
       logger.error('UCI set failed', { path, section, service, stderr: result.stderr });
-      return { ok: false, error: result.stderr };
+      throw Errors.AdapterError(instanceConfig?.driver || 'openwrt', op, result.stderr, { path, section, service });
     }
     logger.info('UCI set successful', { path, section, service });
     return { ok: true, path, value: String(value).substring(0, 20) + '...', stdout: result.stdout };
@@ -344,7 +347,7 @@ export async function handle(ctx) {
   // OPKG install package (requires confirmation)
   if (op === 'opkg_install') {
     const pkgRaw = args?.package;
-    if (!pkgRaw) return { ok: false, error: 'package name required' };
+    if (!pkgRaw) throw Errors.MissingField('package');
     
     // Security: Validate package name contains only safe characters
     const pkg = SAFE(pkgRaw);
@@ -352,7 +355,7 @@ export async function handle(ctx) {
     const cmd = `opkg update && opkg install ${pkg}`;
     const result = await runSSH(ssh, cmd);
     if (result.stderr && result.stderr.includes('error')) {
-      return { ok: false, error: result.stderr };
+      throw Errors.AdapterError(instanceConfig?.driver || 'openwrt', op, result.stderr, { package: pkg });
     }
     return { ok: true, package: pkg, stdout: result.stdout };
   }
@@ -360,7 +363,7 @@ export async function handle(ctx) {
   // semantic mapping
   if (op === 'semantic_map') {
     const { query, top_k = 5 } = args || {};
-    if (!query) return { ok: false, error: 'query required' };
+    if (!query) throw Errors.MissingField('query');
 
     // Prefer embeddings index, fallback na lexikon
     if (instanceConfig?.semantic?.provider) {
@@ -379,7 +382,7 @@ export async function handle(ctx) {
     return { ok: true, items };
   }
 
-  return { ok: false, error: `unknown op: ${op}` };
+  throw Errors.OperationNotAllowed(op, instanceConfig?.driver || 'openwrt');
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -436,8 +439,8 @@ export async function health(instanceConfig) {
       return { ok: true, message: 'OpenWrt adapter healthy (SSH OK)' };
     }
     
-    return { ok: false, message: 'SSH command failed' };
+    throw Errors.AdapterError(instanceConfig?.driver || 'openwrt', 'health', 'SSH command failed');
   } catch (err) {
-    return { ok: false, message: `Health check failed: ${err.message}` };
+    throw Errors.AdapterError(instanceConfig?.driver || 'openwrt', 'health', 'Health check failed', {}, err);
   }
 }
