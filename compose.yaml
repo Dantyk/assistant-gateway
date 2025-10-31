@@ -11,5 +11,5 @@ services:
       - ./vecdb:/app/vecdb
       - ./secrets:/run/secrets:ro
     ports:
-      - "8088:8088"
+      - "7777:7777"
     restart: unless-stopped

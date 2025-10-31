@@ -73,7 +73,7 @@ Returns system health status including vector DB connectivity.
 livenessProbe:
   httpGet:
     path: /healthz
-    port: 8088
+    port: 7777
   initialDelaySeconds: 10
   periodSeconds: 30
 ```
@@ -102,7 +102,7 @@ scrape_configs:
   - job_name: 'assistant-gateway'
     scrape_interval: 15s
     static_configs:
-      - targets: ['localhost:8088']
+      - targets: ['localhost:7777']
     metrics_path: /metrics
 ```
 
@@ -130,7 +130,7 @@ assistant_active_adapters{type="all"}
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `OPENAI_API_KEY` | *(required)* | OpenAI API key for LLM |
-| `PORT` | `8088` | HTTP server port |
+| `PORT` | `7777` | HTTP server port |
 | `LOG_LEVEL` | `info` | Log verbosity (`debug`, `info`, `warn`, `error`) |
 | `LOG_FORMAT` | `text` | Log format (`text`, `json`) |
 
@@ -183,7 +183,7 @@ rate_limit:
 
 - [ ] Verify `/healthz` returns 200 OK
 - [ ] Check `/metrics` for baseline metrics
-- [ ] Test basic note CRUD: `curl -X POST http://localhost:8088/api/command -d '{"input": "Zapamätaj si: test"}'`
+- [ ] Test basic note CRUD: `curl -X POST http://localhost:7777/api/command -d '{"input": "Zapamätaj si: test"}'`
 - [ ] Run smoke tests: `node scripts/smoke-e2e.mjs`
 - [ ] Monitor error rates in first 24h
 - [ ] Review logs for warnings or errors
@@ -197,7 +197,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --only=production
 COPY . .
-EXPOSE 8088
+EXPOSE 7777
 ENV LOG_FORMAT=json
 ENV LOG_LEVEL=info
 CMD ["node", "src/server.mjs"]
@@ -210,7 +210,7 @@ services:
   assistant:
     build: .
     ports:
-      - "8088:8088"
+      - "7777:7777"
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - LOG_FORMAT=json
@@ -219,7 +219,7 @@ services:
       - ./data:/app/data
       - ./vectors.db:/app/vectors.db
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8088/healthz"]
+      test: ["CMD", "curl", "-f", "http://localhost:7777/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -251,7 +251,7 @@ services:
 
 **Check metrics:**
 ```bash
-curl http://localhost:8088/metrics | grep assistant_errors_total
+curl http://localhost:7777/metrics | grep assistant_errors_total
 ```
 
 **Common causes:**

@@ -12,14 +12,14 @@
  *   node scripts/smoke-e2e.mjs
  *   
  * Environment:
- *   API_URL - Base URL for API (default: http://localhost:8088)
+ *   API_URL - Base URL for API (default: http://localhost:7777)
  *   SKIP_SERVER_START - Skip starting server (default: false)
  */
 
 import { spawn } from 'node:child_process';
 import { setTimeout } from 'node:timers/promises';
 
-const API_URL = process.env.API_URL || 'http://localhost:8088';
+const API_URL = process.env.API_URL || 'http://localhost:7777';
 const SKIP_SERVER_START = process.env.SKIP_SERVER_START === 'true';
 
 let serverProcess = null;
@@ -77,13 +77,13 @@ async function startServer() {
   log('🚀 Starting server...', colors.blue);
   serverProcess = spawn('node', ['src/server.mjs'], {
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, PORT: '8088' }
+    env: { ...process.env, PORT: '7777' }
   });
   
   // Wait for server to be ready
   await setTimeout(3000);
   
-  log('✅ Server started on port 8088', colors.green);
+  log('✅ Server started on port 7777', colors.green);
 }
 
 async function stopServer() {

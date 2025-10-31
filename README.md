@@ -364,8 +364,8 @@ Uses **AJV 8.x** in strict mode. CI/CD runs this automatically on config changes
 
 Application uses port **7777** by default:
 - `.env.example` → `PORT=7777` (change as needed)
-- `Dockerfile` → `EXPOSE 8088` (flexible for Docker)
-- `compose.yaml` → `8088:8088` (Docker mapping)
+- `Dockerfile` → `EXPOSE 7777`
+- `compose.yaml` → `7777:7777` (Docker mapping)
 - Default code fallback → `7777`
 - README examples → `http://localhost:7777`
 

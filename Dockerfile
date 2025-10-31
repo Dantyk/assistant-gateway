@@ -21,7 +21,7 @@ COPY public ./public
 RUN mkdir -p /app/data
 
 # Expose server port
-EXPOSE 8088
+EXPOSE 7777
 
 # Start server
 CMD ["node", "src/server.mjs"]

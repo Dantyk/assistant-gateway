@@ -14,7 +14,7 @@
  * Usage:
  *   import { logger } from './core/telemetry/logger.mjs';
  *   
- *   logger.info('Server started', { port: 8088, model: 'gpt-4' });
+ *   logger.info('Server started', { port: 7777, model: 'gpt-4' });
  *   logger.error('Request failed', { error: err.message, userId: 'user123' });
  */
 
