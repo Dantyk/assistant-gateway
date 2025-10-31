@@ -353,38 +353,158 @@ registerRunner('my.custom_job', async (payload) => {
 
 ---
 
-## ⏳ F) Normalizovaný error model (PENDING)
+## ✅ F) Normalizovaný error model (IMPLEMENTOVANÉ)
 
 **Účel:** Typované chyby + centrálne error middleware.
 
-**Plán:**
-- `src/core/errors/app-error.mjs` - `AppError` class + factory methods
-- `src/core/errors/middleware.mjs` - Express error handler
-- Adaptery/dispatcher - throw `AppError` namiesto `{ ok: false }`
+**Zmeny:**
+1. **NEW:** `src/core/errors/app-error.mjs`
+   - `AppError` class - base error s typom, kategóriou, HTTP status, retryability
+   - `Errors` factory methods pre všetky error typy:
+     - Auth: `Unauthorized`, `Forbidden`, `PolicyDenied`
+     - Validation: `BadRequest`, `MissingField`, `InvalidField`
+     - Not Found: `NotFound`, `InstanceNotFound`, `OperationNotAllowed`
+     - Timeout: `Timeout`, `NetworkError`, `ServiceUnavailable`
+     - External: `ExternalAPIError`, `OpenAIError`
+     - Config: `ConfigError`, `AdapterError`
+     - Rate Limit: `RateLimitExceeded`
+     - Internal: `Internal`, `NotImplemented`
+   - `wrapError(err)` - wrap unknown errors do AppError
+   - `isRetryable(err)` - check ak je error retryable
+   - Error serialization: `toJSON()`, `toLegacy()`
+   - Error chaining s `cause` (preserved stack traces)
 
-**Príklad:**
+2. **NEW:** `src/core/errors/middleware.mjs`
+   - `errorHandler(err, req, res, next)` - centrálny Express error handler
+     - Automatic wrapping non-AppError → AppError
+     - Structured JSON responses s correlationId
+     - Logging with severity (error/warn/info based on httpStatus)
+     - Redact sensitive data
+     - Stack traces len v development
+   - `asyncHandler(fn)` - wrap async route handlers
+   - `notFoundHandler()` - 404 handler pre neexistujúce routes
+   - `validateField(value, field, expected, validator)` - validation helper
+   - `validateFields(data, rules)` - batch validation
+
+3. **UPDATED:** `src/core/exec/dispatcher.mjs`
+   - Import `Errors`
+   - Throw AppError namiesto return `{ok: false}`
+   - Examples:
+     - Missing fields → `Errors.BadRequest()`
+     - Instance not found → `Errors.InstanceNotFound()`
+     - Policy denied → `Errors.PolicyDenied()`
+     - Operation not allowed → `Errors.OperationNotAllowed()`
+     - Worker timeout → `Errors.Timeout()`
+     - Adapter errors → `Errors.AdapterError()`
+
+4. **UPDATED:** `src/server.mjs`
+   - Import error middleware
+   - Mount `notFoundHandler` pred error handler
+   - Mount `errorHandler` ako posledný middleware (after all routes)
+
+5. **NEW:** `test/test-error-model.mjs`
+   - Test 1: AppError creation
+   - Test 2: Error factory methods (11 types)
+   - Test 3: Serialization (JSON + legacy)
+   - Test 4: Error wrapping (Error, string, AppError)
+   - Test 5: Retryability detection (10 cases)
+   - Test 6: Error chaining (cause preservation)
+   - Test 7: Specific error types (details validation)
+
+**AppError Properties:**
+- `code` - Error code (e.g., 'ERR_FORBIDDEN')
+- `message` - Human-readable message
+- `category` - Error category (auth, validation, timeout, network, etc.)
+- `httpStatus` - HTTP status code (400, 401, 403, 404, 429, 500, etc.)
+- `retryable` - Boolean (should client retry?)
+- `details` - Object with additional context
+- `cause` - Original error (if wrapping)
+- `stack` - Stack trace (includes cause if present)
+
+**Použitie - Throwing Errors:**
 ```javascript
 import { Errors } from './core/errors/app-error.mjs';
 
-// In adapter
-if (!allowed) throw Errors.Forbidden('Policy denied', { reason: 'role' });
-if (!param) throw Errors.BadRequest('Missing param: key');
+// In adapter or route handler
+if (!allowed) throw Errors.Forbidden('Access denied', { reason: 'role' });
+if (!param) throw Errors.MissingField('email');
 if (timeout) throw Errors.Timeout('SSH timeout after 15s');
+if (rateLimitExceeded) throw Errors.RateLimitExceeded(actor, 60);
+```
 
-// Response
+**API Response Format:**
+```json
 {
   "ok": false,
   "error": {
     "code": "ERR_FORBIDDEN",
+    "message": "Access denied",
     "category": "auth",
     "retryable": false,
-    "message": "Policy denied",
-    "details": {"reason": "role"}
+    "details": { "reason": "role" },
+    "correlationId": "uuid"
   }
 }
 ```
 
-**Status:** Not yet implemented
+**Middleware Usage:**
+```javascript
+import { errorHandler, asyncHandler, notFoundHandler } from './core/errors/middleware.mjs';
+
+// Async route with automatic error handling
+app.get('/api/data', asyncHandler(async (req, res) => {
+  const data = await fetchData(); // throws AppError on failure
+  res.json({ ok: true, data });
+}));
+
+// Mount error handlers (after all routes)
+app.use(notFoundHandler);   // 404 for unmatched routes
+app.use(errorHandler);      // catch all errors
+```
+
+**Validation Helpers:**
+```javascript
+import { validateField, validateFields } from './core/errors/middleware.mjs';
+
+// Single field
+validateField(req.body.email, 'email', 'email address');
+
+// Multiple fields
+validateFields(req.body, {
+  email: { type: 'string', required: true },
+  age: { type: 'number', required: true, validator: val => val >= 0 },
+  name: { type: 'string', required: false },
+});
+```
+
+**Retryability:**
+```javascript
+import { isRetryable } from './core/errors/app-error.mjs';
+
+try {
+  await operation();
+} catch (err) {
+  if (isRetryable(err)) {
+    // Retry with backoff
+  } else {
+    // Permanent failure
+  }
+}
+```
+
+**Error Categories:**
+- `auth` - Authentication/authorization (401, 403)
+- `validation` - Invalid input (400)
+- `not_found` - Resource not found (404)
+- `timeout` - Operation timeout (504)
+- `network` - Network errors (502, 503)
+- `external` - External API errors (502)
+- `config` - Configuration errors (500)
+- `adapter` - Adapter errors (500)
+- `rate_limit` - Rate limiting (429)
+- `internal` - Internal server errors (500)
+
+**Status:** ✅ DONE
 
 ---
 
@@ -419,17 +539,25 @@ import('./src/plugins/openwrt/openwrt-adapter.mjs').then(a => {
 - [x] Correlation IDs (middleware, dispatcher, logger auto-include)
 - [x] Worker thread isolation (worker-runner, adapter-worker, dispatcher routing, schema)
 - [x] Job queue (SQLite queue, retry logic, HTTP API, sample runners, tests)
-- [ ] Error model
+- [x] Error model (AppError class, factories, middleware, dispatcher integration, tests)
 
 ---
 
-## Next Steps
+## ✅ ALL QUICK WINS COMPLETED!
 
-1. **Commit A)** Adapter contract changes
-2. **Implement B)** ABAC policy layer (1-2 hodiny)
-3. **Implement C)** Correlation IDs (30 min)
-4. **Test** A+B+C v produkcii
-5. **Implement D)** Worker isolation (2-3 hodiny)
-6. **Implement E+F)** Queue + Errors (3-4 hodiny)
+**Commits:**
+1. ✅ A) Adapter Contract - Commit ab1e781
+2. ✅ B) ABAC Policy Layer - Commit 430a4a7
+3. ✅ C) Correlation IDs - Commit b414ac9
+4. ✅ D) Worker Thread Isolation - Commit 15f2b53
+5. ✅ E) Job Queue - Commit 2cd8309
+6. ✅ F) Error Model - (pending commit)
 
-**Estimated total:** ~8-12 hodín práce pre všetky quick wins.
+**Total Implementation Time:** ~6-8 hours
+
+**Next Steps:**
+1. ✅ Commit F) Error model changes
+2. 🧪 Test all 6 quick wins in staging environment
+3. 📝 Update documentation with new APIs
+4. 🚀 Deploy to production
+5. 📊 Monitor metrics and error rates

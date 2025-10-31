@@ -1116,6 +1116,17 @@ app.get('/metrics', async (req, res) => {
 app.get('/', (_req, res) => res.redirect('/assistant/'));
 
 // ───────────────────────────────────────────────────────────────────────────────
+// Error Handlers (MUST be after all routes)
+// ───────────────────────────────────────────────────────────────────────────────
+import { errorHandler, notFoundHandler } from './core/errors/middleware.mjs';
+
+// 404 handler for unmatched routes
+app.use(notFoundHandler);
+
+// Centralized error handler
+app.use(errorHandler);
+
+// ───────────────────────────────────────────────────────────────────────────────
 const port = Number(process.env.PORT || 7777);
 const server = app.listen(port, () => console.log(`Server beží na http://localhost:${port}  model=${model}`));
 

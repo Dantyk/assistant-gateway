@@ -9,6 +9,7 @@ import { redact } from '../telemetry/redact.mjs';
 import { ensureAdapter } from '../contracts/adapter.mjs';
 import { evalPolicies } from '../policy/abac.mjs';
 import { runAdapter, configurePool } from './worker-runner.mjs';
+import { Errors } from '../errors/app-error.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -246,13 +247,19 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
  */
 export async function dispatchToolCall(args, globalCfg) {
   const { plugin, instance, op, args: opArgs, actor, role, ip, capability, correlationId } = args || {};
+  
   if (!plugin || !instance || !op) {
-    return { ok: false, error: 'plugin, instance, op are required' };
+    throw Errors.BadRequest('Missing required fields: plugin, instance, op');
   }
 
   const reg = REGISTRY[instance];
-  if (!reg) return { ok: false, error: `instance not registered: ${instance}` };
-  if (reg.type !== plugin) return { ok: false, error: `plugin mismatch: expected ${reg.type}, got ${plugin}` };
+  if (!reg) {
+    throw Errors.InstanceNotFound(instance);
+  }
+  
+  if (reg.type !== plugin) {
+    throw Errors.BadRequest(`Plugin mismatch: expected ${reg.type}, got ${plugin}`);
+  }
 
   // ABAC Policy enforcement (if configured)
   if (globalCfg.policies && globalCfg.policies.length > 0) {
@@ -268,13 +275,7 @@ export async function dispatchToolCall(args, globalCfg) {
     const policyResult = evalPolicies(globalCfg.policies, policyCtx);
     if (!policyResult.ok) {
       console.warn('[dispatcher] Policy denied:', policyResult);
-      return {
-        ok: false,
-        error: 'Policy denied',
-        reason: policyResult.reason,
-        details: policyResult.details,
-        httpStatus: 403
-      };
+      throw Errors.PolicyDenied(policyResult.reason, policyResult.details);
     }
   }
 
@@ -284,11 +285,7 @@ export async function dispatchToolCall(args, globalCfg) {
       ...Object.keys(ops.get || {}),
       ...Object.keys(ops.set || {}),
     ];
-    return { 
-      ok: false, 
-      error: `operation not allowed by instance config: ${op}`,
-      hint: `Available operations: ${allowed.length ? allowed.join(', ') : 'none'}`
-    };
+    throw Errors.OperationNotAllowed(op, instance, allowed);
   }
 
   // Build adapter context
@@ -328,7 +325,16 @@ export async function dispatchToolCall(args, globalCfg) {
       if (!result.ok) {
         const err = result.error || {};
         console.error('[dispatcher] Worker failed:', redact(err.message || 'unknown'));
-        return { ok: false, error: err.message || 'Worker execution failed', code: err.code };
+        
+        // Convert worker errors to AppError
+        if (err.code === 'TIMEOUT') {
+          throw Errors.Timeout(`Worker timeout after ${workerOpts.timeoutMs}ms`, {
+            instanceId: instance,
+            op,
+          });
+        }
+        
+        throw Errors.AdapterError(instance, op, err.message || 'Worker execution failed', err);
       }
       
       out = result.result;
@@ -339,9 +345,14 @@ export async function dispatchToolCall(args, globalCfg) {
     
     return out;
   } catch (e) {
-    // Redact sensitive data from error logs
+    // Re-throw AppError as-is
+    if (e.name === 'AppError') {
+      throw e;
+    }
+    
+    // Wrap other errors
     const errorMessage = String(e?.message || e);
     console.error('[dispatcher] Tool call failed:', redact(errorMessage));
-    return { ok: false, error: errorMessage };
+    throw Errors.AdapterError(instance, op, errorMessage, {}, e);
   }
 }
