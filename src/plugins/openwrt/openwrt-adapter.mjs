@@ -7,6 +7,28 @@ import fs from 'node:fs';
 import YAML from 'yaml';
 import Database from 'better-sqlite3';
 import { embeddingService } from '../../core/embedding/embedding-service.mjs';
+import { logger } from '../../core/telemetry/logger.mjs';
+
+/**
+ * Security: Validate identifier contains only safe characters
+ * Allowed: alphanumeric, dot, dash, underscore
+ * Prevents command injection in UCI paths, service names, package names
+ */
+function SAFE(s) {
+  if (typeof s !== 'string' || !/^[a-zA-Z0-9._-]+$/.test(s)) {
+    throw new Error(`Invalid identifier: "${s}" - only alphanumeric, dot, dash, underscore allowed`);
+  }
+  return s;
+}
+
+/**
+ * Security: Escape shell value for single-quoted strings
+ * Converts: it's → 'it'\''s'
+ * Use for wrapping values in sh() calls
+ */
+function sh(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
 
 const pexec = promisify(execFile);
 
@@ -152,18 +174,40 @@ function searchIndex(instPath, instCfg, qvec, topK) {
   }
 }
 
-export async function runSSH({ host, user, keyPath, timeout }, cmd) {
-  const args = [
-    '-i', keyPath,
-    '-o', 'StrictHostKeyChecking=no',
-    '-o', 'UserKnownHostsFile=/dev/null',
-    '-o', 'BatchMode=yes',
-    '-o', 'ConnectTimeout=5',
-    `${user}@${host}`,
-    cmd
-  ];
-  const { stdout, stderr } = await pexec('ssh', args, { timeout, maxBuffer: 2 * 1024 * 1024 });
-  return { stdout: (stdout || '').trim(), stderr: (stderr || '').trim() };
+/**
+ * Execute SSH command with security hardening
+ * @param {object} config - SSH configuration
+ * @param {string} config.host - Remote host
+ * @param {string} config.user - SSH user
+ * @param {string} config.keyPath - Path to SSH private key
+ * @param {number} config.timeout - Command timeout in ms
+ * @param {string} [config.known_hosts_file] - Path to known_hosts (optional)
+ * @param {boolean} [config.insecure_hostkey] - Allow insecure host key checking (default: false)
+ * @param {string} cmd - Command to execute
+ */
+export async function runSSH({ host, user, keyPath, timeout, known_hosts_file, insecure_hostkey }, cmd) {
+  const args = ['-i', keyPath, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5'];
+  
+  // Security: Strict host key checking by default (prevent MITM)
+  if (insecure_hostkey === true) {
+    logger.warn('SSH: Using insecure host key checking', { host });
+    args.push('-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null');
+  } else {
+    args.push('-o', 'StrictHostKeyChecking=yes');
+    if (known_hosts_file) {
+      args.push('-o', `UserKnownHostsFile=${known_hosts_file}`);
+    }
+  }
+  
+  args.push(`${user}@${host}`, cmd);
+  
+  try {
+    const { stdout, stderr } = await pexec('ssh', args, { timeout, maxBuffer: 2 * 1024 * 1024 });
+    return { stdout: (stdout || '').trim(), stderr: (stderr || '').trim() };
+  } catch (err) {
+    logger.error('SSH command failed', { host, cmd, error: err.message });
+    throw err;
+  }
 }
 
 export function getSSH(instanceConfig, instancePath) {
@@ -173,10 +217,13 @@ export function getSSH(instanceConfig, instancePath) {
   const user = sshCfg.user || 'root';
   const keyPath = path.resolve(instancePath, sshCfg.key_path || './ssh_key');
   const timeout = sshCfg.timeout_ms || 30000;
+  const known_hosts_file = sshCfg.known_hosts_file ? path.resolve(instancePath, sshCfg.known_hosts_file) : undefined;
+  const insecure_hostkey = sshCfg.insecure_hostkey === true;
+  
   if (!fs.existsSync(keyPath)) {
     throw new Error(`SSH key not found: ${keyPath}`);
   }
-  return { host, user, keyPath, timeout };
+  return { host, user, keyPath, timeout, known_hosts_file, insecure_hostkey };
 }
 
 export async function handle(ctx) {
@@ -232,19 +279,37 @@ export async function handle(ctx) {
     return { ok: true, path, value: result.stdout };
   }
   
-  // UCI config set (requires confirmation)
+  // UCI set (write config value)
   if (op === 'uci_set') {
-    const path = args?.path;
+    const pathRaw = args?.path;
     const value = args?.value;
-    const section = args?.section;
-    const service = args?.service;
-    if (!path || !value || !section || !service) {
+    const sectionRaw = args?.section;
+    const serviceRaw = args?.service;
+    if (!pathRaw || !value || !sectionRaw || !serviceRaw) {
       return { ok: false, error: 'path, value, section, and service required' };
     }
-    const cmd = `uci set ${path}='${value}' && uci commit ${section} && /etc/init.d/${service} reload`;
+    
+    // Security: Validate identifiers contain only safe characters
+    const path = SAFE(pathRaw);
+    const section = SAFE(sectionRaw);
+    const service = SAFE(serviceRaw);
+    
+    // Security: Base64 encode value to avoid any shell injection via quotes
+    const b64 = Buffer.from(String(value), 'utf8').toString('base64');
+    const cmd = [
+      `VAL=$(printf %s ${sh(b64)} | base64 -d)`,
+      `uci set ${path}="$VAL"`,
+      `uci commit ${section}`,
+      `/etc/init.d/${service} reload`
+    ].join(' && ');
+    
     const result = await runSSH(ssh, cmd);
-    if (result.stderr) return { ok: false, error: result.stderr };
-    return { ok: true, path, value, stdout: result.stdout };
+    if (result.stderr) {
+      logger.error('UCI set failed', { path, section, service, stderr: result.stderr });
+      return { ok: false, error: result.stderr };
+    }
+    logger.info('UCI set successful', { path, section, service });
+    return { ok: true, path, value: String(value).substring(0, 20) + '...', stdout: result.stdout };
   }
   
   // OPKG list installed packages
@@ -261,8 +326,12 @@ export async function handle(ctx) {
   
   // OPKG install package (requires confirmation)
   if (op === 'opkg_install') {
-    const pkg = args?.package;
-    if (!pkg) return { ok: false, error: 'package name required' };
+    const pkgRaw = args?.package;
+    if (!pkgRaw) return { ok: false, error: 'package name required' };
+    
+    // Security: Validate package name contains only safe characters
+    const pkg = SAFE(pkgRaw);
+    
     const cmd = `opkg update && opkg install ${pkg}`;
     const result = await runSSH(ssh, cmd);
     if (result.stderr && result.stderr.includes('error')) {
