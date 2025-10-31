@@ -152,7 +152,7 @@ function speak(text) {
   } catch {}
 }
 
-async function callAssistant(text) {
+async function callAssistant(text, isRetry = false) {
   const thread_id = localStorage.getItem(LS_THREAD) || null;
   setBusy(true);
   try {
@@ -161,10 +161,18 @@ async function callAssistant(text) {
       headers: { 'Content-Type':'application/json' },
       body: JSON.stringify({ input: text, thread_id })
     });
+    
+    // Check if response is JSON
+    const contentType = resp.headers.get('content-type');
+    if (!contentType || !contentType.includes('application/json')) {
+      throw new Error(`Server vrátil neplatný formát: ${contentType || 'neznámy'} (HTTP ${resp.status})`);
+    }
+    
     const data = await resp.json();
 
     if (!resp.ok) {
-      log(`<b>Chyba:</b> ${data.error || ('HTTP ' + resp.status)}`);
+      const errorMsg = data.error || `HTTP ${resp.status}: ${resp.statusText}`;
+      showErrorDialog(errorMsg, text);
       speak('Nastala chyba.');
       return;
     }
@@ -180,14 +188,34 @@ async function callAssistant(text) {
       return;
     }
     if (['timeout','failed','cancelled','expired'].includes(data.status)) {
-      log(`<b>Zlyhalo:</b> ${data.error || data.status}`);
+      const errorMsg = data.error || data.status;
+      showErrorDialog(errorMsg, text);
       speak('Príkaz zlyhal.');
       return;
     }
 
     log(`<b>Odpoveď:</b> <pre>${JSON.stringify(data, null, 2)}</pre>`);
+  } catch (err) {
+    // Network error, CORS error, or JSON parse error
+    const errorMsg = err.message || 'Nepodarilo sa pripojiť na server';
+    showErrorDialog(errorMsg, text, isRetry);
+    speak('Nastala chyba pripojenia.');
   } finally {
     setBusy(false);
+  }
+}
+
+// Show error dialog with retry option
+function showErrorDialog(errorMsg, originalText, isRetry = false) {
+  log(`<b style="color: #d32f2f;">⚠️ Chyba:</b> ${errorMsg}`);
+  
+  const shouldRetry = confirm(
+    `Nastala chyba pri komunikácii so serverom:\n\n${errorMsg}\n\nChcete zopakovať odoslanie?`
+  );
+  
+  if (shouldRetry && !isRetry) {
+    // Retry the request
+    setTimeout(() => callAssistant(originalText, true), 500);
   }
 }
 
