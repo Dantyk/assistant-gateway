@@ -3,8 +3,8 @@
   "type": "object",
   "additionalProperties": true,
   "properties": {
-    "adapters": { "type": "array", "items": { "$ref": "adapter.schema.json" } },
-    "profiles": { "type": "array", "items": { "$ref": "profile.schema.json" } },
+    "adapters": { "type": "array", "items": { "$ref": "https://example.com/schema/adapter.schema.json" } },
+    "profiles": { "type": "array", "items": { "$ref": "https://example.com/schema/profile.schema.json" } },
     "acl": {
       "type": "object",
       "additionalProperties": true,
@@ -23,7 +23,33 @@
         }
       }
     },
-    "planner": { "type": "object" }
+    "planner": { "type": "object" },
+    "server": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "api_key": { "type": "string", "description": "Optional API key for /api/* routes (when set, clients must send x-api-key header)" },
+        "rate_limit_per_min": { "type": "number", "description": "Global rate limit (requests per minute) for /api routes" },
+        "cors_allow_origins": { "type": "array", "items": { "type": "string" }, "description": "CORS whitelist (origins allowed to access API)" }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "prom_client": { "type": "boolean", "description": "Use prom-client for Prometheus metrics (default: false, uses custom exporter)" },
+        "anonymize": { "type": "boolean", "description": "Hash user/actor IDs in metrics labels (default: false)" }
+      }
+    },
+    "rate_limit": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "capacity": { "type": "number", "description": "Token bucket capacity per actor" },
+        "refill_rate": { "type": "number", "description": "Tokens added per refill interval" },
+        "refill_interval": { "type": "number", "description": "Refill interval in milliseconds" }
+      }
+    }
   },
   "required": ["adapters", "profiles"]
 }

@@ -369,6 +369,99 @@ Application uses port **7777** by default:
 - Default code fallback → `7777`
 - README examples → `http://localhost:7777`
 
+### API Key Authentication (Optional)
+
+Protect API endpoints with an optional API key:
+
+```yaml
+# config/assistant.yaml
+server:
+  api_key: "your-secret-key-here"  # Optional, only enforced when set
+```
+
+When configured, clients must include the header:
+```bash
+curl -H "x-api-key: your-secret-key-here" http://localhost:7777/api/command
+```
+
+**Security:** Unauthorized requests receive `401 Unauthorized` with warning logs.
+
+### Enhanced CORS Whitelist
+
+Default whitelist includes all loopback addresses:
+
+```yaml
+# Default behavior (when cors_allow_origins not specified)
+server:
+  cors_allow_origins:
+    - "http://localhost:7777"     # Standard localhost
+    - "http://127.0.0.1:7777"      # IPv4 loopback
+    - "http://[::1]:7777"          # IPv6 loopback
+    # Add your LAN origins if you expose UI elsewhere:
+    - "http://192.168.1.195:7777"  # Example: Raspberry Pi
+```
+
+### Rate Limiting
+
+Two-tier rate limiting:
+
+**1. Global RPM Limit** (per IP, default 60/min):
+```yaml
+server:
+  rate_limit_per_min: 60
+```
+
+**2. Per-Actor Token Bucket** (fine-grained control):
+```yaml
+rate_limit:
+  capacity: 20           # Max tokens per actor
+  refill_rate: 2         # Tokens added per interval
+  refill_interval: 1000  # Refill every 1000ms
+```
+
+View current token buckets: `GET /metrics` (search for `assistant_rate_limit_tokens`)
+
+### Prometheus Metrics (Optional)
+
+Switch to `prom-client` for enhanced metrics:
+
+```yaml
+telemetry:
+  prom_client: true  # When true, uses prom-client; else custom exporter
+  anonymize: false   # When true, hashes actor IDs in metrics labels
+```
+
+**Benefits:**
+- Standard Prometheus default metrics (CPU, memory, event loop, etc.)
+- HTTP request duration histogram with route/method/status labels
+- Compatible with Grafana dashboards
+
+Install dependency:
+```bash
+npm install prom-client
+```
+
+Access metrics:
+```bash
+curl http://localhost:7777/metrics
+```
+
+### Vector Database Maintenance
+
+If you encounter dimension mismatches after model changes:
+
+**Manual rebuild** (wipes and reindexes all notes):
+```bash
+npm run vectors:rebuild global_notes
+```
+
+Or via API:
+```bash
+curl -X POST http://localhost:7777/api/command \
+  -H "Content-Type: application/json" \
+  -d '{"input": "reindex vectors"}'
+```
+
 ---
 
 ## �📝 License

@@ -27,8 +27,28 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();  // Take control of all pages immediately
 });
 
-// Fetch: Cache-first with offline fallback
+// Fetch: Network-first for API, cache-first for assets
 self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  
+  // API routes: network-first with cache fallback
+  if (url.pathname.startsWith('/api/')) {
+    e.respondWith(
+      fetch(e.request)
+        .then((r) => {
+          const copy = r.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy));
+          return r;
+        })
+        .catch(async () => {
+          const cached = await caches.match(e.request);
+          return cached || Response.error();
+        })
+    );
+    return;
+  }
+  
+  // Static assets & app shell: cache-first with network fallback
   e.respondWith(
     caches.match(e.request).then((response) => {
       if (response) return response;

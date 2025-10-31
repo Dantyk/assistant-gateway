@@ -66,7 +66,14 @@ connection:
     user: "root"
     key_path: "./ssh_key"
     timeout_ms: 20000
+    # insecure_hostkey: false  # Default: strict host key checking
 ```
+
+> **⚠️ BEZPEČNOSTNÉ UPOZORNENIE**: \
+> Predvolené je `StrictHostKeyChecking=yes` (bezpečné). \
+> Nastavenie `insecure_hostkey: true` vypína overovanie SSH host key a je určené **len pre troubleshooting**. \
+> **NIKDY** nepoužívajte v produkcii ani mimo dôveryhodnej LAN siete. \
+> Pre produkciu vždy nakonfigurujte `known_hosts_file` s platným otlačkom servera.
 
 ## SSH Connection Options (pre spolehlivé skripty)
 

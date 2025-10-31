@@ -20,7 +20,7 @@ import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
 import { redactUserInput } from './core/telemetry/redact.mjs';
 import { RateLimiter, rateLimitMiddleware } from './core/http/rate-limit.mjs';
 import { healthCheck as vectorHealthCheck } from './core/vector/vector-store.mjs';
-import { metrics, collectMetrics } from './core/telemetry/metrics.mjs';
+import { metrics, collectMetrics, configureAnonymization, anonymize } from './core/telemetry/metrics.mjs';
 import { logger } from './core/telemetry/logger.mjs';
 import * as memoryStore from './core/memory/memory-store.mjs';
 import { summarizeIfNeeded } from './core/memory/memory-summarizer.mjs';
@@ -70,6 +70,33 @@ const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 // ───────────────────────────────────────────────────────────────────────────────
+// Optional Prometheus client (when enabled in config)
+// ───────────────────────────────────────────────────────────────────────────────
+let promClient = null;
+let httpReqHistogram = null;
+
+if (serverCfg?.telemetry?.prom_client === true) {
+  try {
+    promClient = await import('prom-client');
+    promClient.default.collectDefaultMetrics();
+    httpReqHistogram = new promClient.default.Histogram({
+      name: 'http_request_duration_seconds',
+      help: 'HTTP request latency in seconds',
+      labelNames: ['route', 'method', 'status']
+    });
+    logger.info('Prometheus client enabled (prom-client)');
+  } catch (err) {
+    logger.error('Failed to initialize prom-client', { error: err.message });
+  }
+}
+
+// Configure metrics anonymization
+if (serverCfg?.telemetry?.anonymize === true) {
+  configureAnonymization(true);
+  logger.info('Metrics anonymization enabled (actor IDs will be hashed)');
+}
+
+// ───────────────────────────────────────────────────────────────────────────────
 /** Pomocné: identifikácia "aktéra" pre learning routery (ak ich implementuješ) */
 function parseCookie(header) {
   const out = {};
@@ -107,6 +134,15 @@ const app = express();
 app.disable('x-powered-by');
 if (serverCfg.trust_proxy) app.set('trust proxy', 1);
 
+// Optional prom-client HTTP middleware
+if (httpReqHistogram) {
+  app.use((req, res, next) => {
+    const end = httpReqHistogram.startTimer({ route: req.path, method: req.method });
+    res.on('finish', () => end({ status: String(res.statusCode) }));
+    next();
+  });
+}
+
 // Initialize per-actor rate limiter
 const rateLimiterCfg = cfg.rate_limit || {};
 const actorRateLimiter = new RateLimiter({
@@ -135,10 +171,16 @@ app.use(helmet({
   referrerPolicy: { policy: 'no-referrer' }
 }));
 
-// CORS - strict whitelist with secure default
+// CORS - strict whitelist with secure default (includes IPv4/IPv6 loopbacks)
+const serverPort = Number(process.env.PORT || 7777);
+const defaults = new Set([
+  `http://localhost:${serverPort}`,
+  `http://127.0.0.1:${serverPort}`,
+  `http://[::1]:${serverPort}`
+]);
 const allowedOrigins = Array.isArray(serverCfg?.cors_allow_origins) && serverCfg.cors_allow_origins.length
   ? new Set(serverCfg.cors_allow_origins)
-  : new Set([`http://localhost:${process.env.PORT || 7777}`]);
+  : defaults;
 
 app.use(cors({
   origin: (origin, cb) => {
@@ -158,6 +200,22 @@ app.use(express.json({ limit: '1mb' }));
 
 // statika PWA
 app.use('/assistant', express.static('public', { index: 'index.html', etag: true, maxAge: '1h' }));
+
+// Optional API key guard (only enforced when configured)
+const API_KEY = serverCfg?.api_key;
+if (API_KEY) {
+  logger.info('API key authentication enabled');
+  app.use('/api', (req, res, next) => {
+    const key = req.header('x-api-key');
+    if (key && key === API_KEY) return next();
+    logger.warn('Unauthorized API access attempt', { 
+      ip: req.ip, 
+      path: req.path,
+      hasKey: !!key
+    });
+    return res.status(401).json({ ok: false, error: 'Unauthorized (missing or invalid x-api-key)' });
+  });
+}
 
 // limitovanie API
 const rpm = Number.isFinite(serverCfg.rate_limit_per_min) ? serverCfg.rate_limit_per_min : 60;
@@ -986,16 +1044,24 @@ app.get('/healthz', (req, res) => {
   return res.status(status).json(health);
 });
 
-app.get('/metrics', (req, res) => {
+app.get('/metrics', async (req, res) => {
   try {
+    // If prom-client is enabled, use it
+    if (promClient) {
+      const metricsText = await promClient.default.register.metrics();
+      res.set('Content-Type', promClient.default.register.contentType);
+      return res.send(metricsText);
+    }
+    
+    // Otherwise use custom metrics exporter
     // Update adapter count gauge
     const adapterCount = Object.keys(global.REGISTRY || {}).length;
     metrics.adapters.set({ type: 'all' }, adapterCount);
     
-    // Update rate limiter stats
+    // Update rate limiter stats (with optional anonymization)
     const rateLimiterStats = actorRateLimiter.getStats();
     for (const bucket of rateLimiterStats.buckets) {
-      metrics.rateLimitTokens.set({ actor: bucket.actorId }, bucket.tokens);
+      metrics.rateLimitTokens.set({ actor: anonymize(bucket.actorId) }, bucket.tokens);
     }
     
     const metricsText = collectMetrics();

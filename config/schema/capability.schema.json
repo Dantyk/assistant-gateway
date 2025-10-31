@@ -2,15 +2,20 @@
   "$id": "https://example.com/schema/capability.schema.json",
   "type": "object",
   "required": ["id", "operation"],
-  "additionalProperties": false,
+  "additionalProperties": true,
   "properties": {
-    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$" },
+    "id": { 
+      "type": "string", 
+      "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)*$",
+      "description": "Capability ID in dot notation (e.g., 'lights.on', 'network', 'kids.report_ip')"
+    },
+    "category": { "type": "string", "description": "Capability category for grouping" },
     "description": { "type": "string" },
     "operation": { "type": "string" },
     "examples": { "type": "array", "items": { "type": "string" }, "default": [] },
     "params": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "required": { "type": "array", "items": { "type": "string" } },
         "optional": { "type": "array", "items": { "type": "string" } }

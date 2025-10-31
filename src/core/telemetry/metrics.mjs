@@ -25,6 +25,29 @@
 // Simple in-memory metrics (no external dependencies)
 // Compatible with Prometheus text format
 
+import crypto from 'node:crypto';
+
+// Anonymization helper (singleton config)
+let anonymizationConfig = { enabled: false };
+
+/**
+ * Configure anonymization for metrics labels
+ * @param {boolean} enabled - Whether to anonymize actor IDs
+ */
+export function configureAnonymization(enabled = false) {
+  anonymizationConfig.enabled = enabled;
+}
+
+/**
+ * Anonymize a value (hash if enabled)
+ * @param {string} value - Value to anonymize
+ * @returns {string} Original or hashed value
+ */
+export function anonymize(value) {
+  if (!anonymizationConfig.enabled || !value) return value;
+  return crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 12);
+}
+
 class Counter {
   constructor(name, help, labelNames = []) {
     this.name = name;
