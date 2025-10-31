@@ -47,6 +47,62 @@ function ipAllowed(ip) {
 }
 
 /**
+ * Initialize kidsweb adapter (required by adapter contract)
+ */
+export async function init(instanceId, instanceConfig) {
+  console.log(`[kidsweb-adapter] Initialized instance: ${instanceId}`);
+  return { ok: true };
+}
+
+/**
+ * List available operations (required by adapter contract)
+ */
+export function listOps() {
+  return [
+    { id: 'kids_report', operation: 'kids_report', params: ['n'] },
+    { id: 'kids_report_ip', operation: 'kids_report_ip', params: ['ip'] },
+    { id: 'kids_set_limit', operation: 'kids_set_limit', params: ['ip', 'minutes'] },
+    { id: 'kids_set_default_limit', operation: 'kids_set_default_limit', params: ['minutes'] },
+    { id: 'kids_block', operation: 'kids_block', params: ['ip'] },
+    { id: 'kids_unblock', operation: 'kids_unblock', params: ['ip'] },
+    // Plus all OpenWrt operations (delegated)
+    { id: 'net_list', operation: 'net_list', params: [] },
+    { id: 'net_get_wifi', operation: 'net_get_wifi', params: [] },
+    { id: 'net_set_wifi', operation: 'net_set_wifi', params: ['ssid', 'password'] },
+    { id: 'net_get_dhcp', operation: 'net_get_dhcp', params: [] },
+    { id: 'net_get_firewall', operation: 'net_get_firewall', params: [] },
+    { id: 'net_list_devices', operation: 'net_list_devices', params: [] },
+    { id: 'net_block_device', operation: 'net_block_device', params: ['mac'] },
+    { id: 'net_get_quota', operation: 'net_get_quota', params: [] },
+  ];
+}
+
+/**
+ * Health check (required by adapter contract)
+ */
+export async function health(instanceConfig) {
+  try {
+    // Check HTTP endpoint
+    const httpCfg = instanceConfig?.connection?.http;
+    if (httpCfg) {
+      const url = `${httpCfg.base_url}/cgi-bin/kidsreport.sh?format=json&n=1`;
+      await httpGet(url, 5000);
+    }
+    
+    // Check SSH connectivity (if configured)
+    const sshCfg = instanceConfig?.connection?.ssh;
+    if (sshCfg) {
+      const ssh = getSSH(sshCfg);
+      await runSSH(ssh, 'uname', 5000);
+    }
+    
+    return { ok: true, message: 'Kidsweb adapter healthy (HTTP + SSH)' };
+  } catch (err) {
+    return { ok: false, message: `Health check failed: ${err.message}` };
+  }
+}
+
+/**
  * Handler pre kidsweb inštanciu
  * Obhospodaruje kids_* HTTP operácie + SSH kids scripty a deleguje ostatné na openwrt-adapter
  */
