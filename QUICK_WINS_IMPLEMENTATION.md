@@ -1,0 +1,229 @@
+# Quick Wins Implementation Status
+
+Tento dokument popisuje implementáciu 6 "quick wins" pre zlepšenie architektúry assistant-gateway.
+
+---
+
+## ✅ A) Adapter kontrakt (IMPLEMENTOVANÉ)
+
+**Účel:** Stabilné rozhranie pre všetky adaptery s povinnými metódami.
+
+**Zmeny:**
+1. **NEW:** `src/core/contracts/adapter.mjs`
+   - `ensureAdapter(adapter, name)` - validácia contract
+   - `ensureOperation(op)` - validácia operácií
+
+2. **UPDATED:** `src/plugins/notes/notes-adapter.mjs`
+   - Pridané: `init()`, `listOps()`, `health()`
+   - Health check: validácia SQLite databázy
+
+3. **UPDATED:** `src/plugins/openwrt/openwrt-adapter.mjs`
+   - Pridané: `init()`, `listOps()`, `health()`
+   - Health check: SSH conectivita test (5s timeout)
+
+4. **UPDATED:** `src/plugins/openhab/openhab-adapter.mjs`
+   - Pridané: `init()`, `listOps()`, `health()`
+   - Health check: REST API `/rest/systeminfo` test
+
+5. **UPDATED:** `src/core/exec/dispatcher.mjs`
+   - Import `ensureAdapter`
+   - Validácia všetkých adapterov pri `initDispatcher()`
+   - Volanie `adapter.init(instanceId, config)` pre každú inštanciu
+
+**Contract rozhranie:**
+```javascript
+export async function init(instanceId, instanceConfig) { }
+export function listOps() { return [{id, operation, params}]; }
+export async function health(instanceConfig) { return {ok, message}; }
+export async function handle(ctx) { } // už existuje
+```
+
+**Použitie:**
+```javascript
+import { ensureAdapter } from './core/contracts/adapter.mjs';
+
+const adapter = await import('./plugins/notes/notes-adapter.mjs');
+ensureAdapter(adapter, 'notes'); // throws if invalid
+await adapter.init('global_notes', config);
+const status = await adapter.health(config);
+console.log(status); // {ok: true, message: '...'}
+```
+
+---
+
+## ⏳ B) ABAC/Policy vrstva (PENDING)
+
+**Účel:** Attribute-Based Access Control pre jemnozrnné oprávnenia.
+
+**Plán:**
+- `src/core/policy/abac.mjs` - `evalPolicies(policies, ctx)`
+- `src/core/exec/dispatcher.mjs` - enforce pred dispatch
+- `config/schema/assistant.schema.json` - policies schema
+- `README.md` - dokumentácia + príklady
+
+**Príklad policy:**
+```yaml
+policies:
+  - roles: [admin]
+    capabilities: [vectors.reindex, wifi.set]
+    ip_cidr: [192.168.1.0/24]
+    time: {from: "08:00", to: "22:00"}
+```
+
+**Status:** Not yet implemented
+
+---
+
+## ⏳ C) Correlation/Trace-ID (PENDING)
+
+**Účel:** Spojiť všetky logy jedného requestu cez correlation ID.
+
+**Plán:**
+- `src/server.mjs` - middleware generuje UUID, pridá header
+- `src/core/exec/dispatcher.mjs` - propaguje do ctx
+- `src/core/telemetry/logger.mjs` - auto-include v logoch
+
+**Príklad:**
+```javascript
+// Request middleware
+app.use((req, res, next) => {
+  const cid = req.header('x-correlation-id') || randomUUID();
+  req.correlationId = cid;
+  res.setHeader('x-correlation-id', cid);
+  next();
+});
+
+// Logger
+logger.info('Dispatching', { correlationId, actor, op });
+```
+
+**Status:** Not yet implemented
+
+---
+
+## ⏳ D) Procesová izolácia (worker_threads) (PENDING)
+
+**Účel:** Spúšťať "shell/network" adaptery v worker threads s concurrency control.
+
+**Plán:**
+- `src/core/exec/worker-runner.mjs` - pool + queue
+- `src/workers/adapter-worker.mjs` - worker script
+- `src/core/exec/dispatcher.mjs` - route cez worker pre SSH/shell adaptery
+
+**Config príklad:**
+```yaml
+adapters:
+  - id: kidsweb
+    type: openwrt
+    worker:
+      concurrency: 2  # max 2 paralelné SSH operácie
+      timeout_ms: 15000
+```
+
+**Status:** Not yet implemented
+
+---
+
+## ⏳ E) Job queue (persistent retry) (PENDING)
+
+**Účel:** Perzistentná fronta pre dlhé operácie (reindex, bulk UCI).
+
+**Plán:**
+- `src/core/jobs/queue.mjs` - SQLite queue + retry logic
+- `src/server-jobs.mjs` - HTTP API (`POST /api/jobs`, `GET /api/jobs/:id`)
+- `data/jobs.db` - runtime database
+
+**API príklad:**
+```bash
+# Enqueue job
+curl -X POST http://localhost:7777/api/jobs \
+  -d '{"type":"vectors.reindex","payload":{"instance":"global_notes"}}'
+
+# Check status
+curl http://localhost:7777/api/jobs/123
+```
+
+**Status:** Not yet implemented
+
+---
+
+## ⏳ F) Normalizovaný error model (PENDING)
+
+**Účel:** Typované chyby + centrálne error middleware.
+
+**Plán:**
+- `src/core/errors/app-error.mjs` - `AppError` class + factory methods
+- `src/core/errors/middleware.mjs` - Express error handler
+- Adaptery/dispatcher - throw `AppError` namiesto `{ ok: false }`
+
+**Príklad:**
+```javascript
+import { Errors } from './core/errors/app-error.mjs';
+
+// In adapter
+if (!allowed) throw Errors.Forbidden('Policy denied', { reason: 'role' });
+if (!param) throw Errors.BadRequest('Missing param: key');
+if (timeout) throw Errors.Timeout('SSH timeout after 15s');
+
+// Response
+{
+  "ok": false,
+  "error": {
+    "code": "ERR_FORBIDDEN",
+    "category": "auth",
+    "retryable": false,
+    "message": "Policy denied",
+    "details": {"reason": "role"}
+  }
+}
+```
+
+**Status:** Not yet implemented
+
+---
+
+## Testing
+
+**A) Adapter Contract:**
+```bash
+# Test contract validation
+node -e "
+import('./src/core/contracts/adapter.mjs').then(m => {
+  import('./src/plugins/notes/notes-adapter.mjs').then(a => {
+    m.ensureAdapter(a, 'notes');
+    console.log('✅ Notes adapter contract valid');
+  });
+});
+"
+
+# Test health checks
+node -e "
+import('./src/plugins/openwrt/openwrt-adapter.mjs').then(a => {
+  const cfg = {ssh:{host:'192.168.1.1',user:'root',key_file:'./secrets/id_rsa'}};
+  a.health(cfg).then(r => console.log('Health:', r));
+});
+"
+```
+
+**Commit checklist:**
+- [x] Adapter contract interface defined
+- [x] All 3 adapters implement contract (notes, openwrt, openhab)
+- [x] Dispatcher validates and inits adapters
+- [ ] ABAC policy layer
+- [ ] Correlation IDs
+- [ ] Worker thread isolation
+- [ ] Job queue
+- [ ] Error model
+
+---
+
+## Next Steps
+
+1. **Commit A)** Adapter contract changes
+2. **Implement B)** ABAC policy layer (1-2 hodiny)
+3. **Implement C)** Correlation IDs (30 min)
+4. **Test** A+B+C v produkcii
+5. **Implement D)** Worker isolation (2-3 hodiny)
+6. **Implement E+F)** Queue + Errors (3-4 hodiny)
+
+**Estimated total:** ~8-12 hodín práce pre všetky quick wins.

@@ -6,6 +6,7 @@ import YAML from 'yaml';
 import { expandEnvInObject } from '../loader.mjs';
 import { plan } from '../router/planner.mjs';
 import { redact } from '../telemetry/redact.mjs';
+import { ensureAdapter } from '../contracts/adapter.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -37,15 +38,30 @@ export async function initDispatcher(globalCfg, opts = {}) {
   // Use adapters if available, fallback to instances for backward compatibility
   const sources = globalCfg.adapters || globalCfg.instances || [];
   
-  sources.forEach(p => {
-    if (!p?.id || !p?.type) return;
-    if (only && !only.has(p.id)) return;
+  for (const p of sources) {
+    if (!p?.id || !p?.type) continue;
+    if (only && !only.has(p.id)) continue;
 
     // NEW: Use driver from instance config, fallback to type
     const instCfg = readInstanceConfig(p.id);
     const driverName = instCfg.driver || p.type;
     const adapter = ADAPTERS[driverName];
-    if (!adapter) return; // neznámy typ
+    if (!adapter) continue; // neznámy typ
+    
+    // Validate adapter contract
+    try {
+      ensureAdapter(adapter, driverName);
+    } catch (err) {
+      console.error(`[dispatcher] Adapter validation failed for ${driverName}:`, err.message);
+      continue;
+    }
+    
+    // Call adapter init() hook
+    try {
+      await adapter.init(p.id, instCfg);
+    } catch (err) {
+      console.error(`[dispatcher] Adapter init failed for ${p.id}:`, err.message);
+    }
 
     // NEW: Data/secrets paths now in data/instances and secrets/instances
     const basePath = process.cwd();
@@ -56,7 +72,7 @@ export async function initDispatcher(globalCfg, opts = {}) {
       config: instCfg,
       adapter,
     };
-  });
+  }
   
   // Expose REGISTRY on global for access from other modules
   global.REGISTRY = REGISTRY;

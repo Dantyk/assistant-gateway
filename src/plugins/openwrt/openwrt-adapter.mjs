@@ -364,3 +364,63 @@ export async function handle(ctx) {
 
   return { ok: false, error: `unknown op: ${op}` };
 }
+
+// ───────────────────────────────────────────────────────────────────────────────
+// Adapter Contract (required interface)
+// ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Initialize adapter instance (optional setup)
+ * @param {string} instanceId - Instance identifier
+ * @param {Object} instanceConfig - Instance configuration
+ */
+export async function init(instanceId, instanceConfig) {
+  // OpenWrt adapter is stateless, no initialization needed
+  logger.debug(`OpenWrt adapter initialized for instance: ${instanceId}`);
+}
+
+/**
+ * List all operations supported by this adapter
+ * @returns {Array<{id: string, operation: string, params: Object}>}
+ */
+export function listOps() {
+  return BASE_CAPABILITIES.map(cap => ({
+    id: cap.id,
+    operation: cap.operation,
+    params: cap.params || {}
+  }));
+}
+
+/**
+ * Health check for adapter instance
+ * @param {Object} instanceConfig - Instance configuration
+ * @returns {Promise<{ok: boolean, message?: string}>}
+ */
+export async function health(instanceConfig) {
+  try {
+    // Check SSH connectivity
+    const ssh = instanceConfig.ssh;
+    if (!ssh || !ssh.host) {
+      return { ok: false, message: 'SSH configuration missing' };
+    }
+    
+    // Try a simple command (timeout 5s)
+    const execAsync = promisify(execFile);
+    const cmd = ['ssh', 
+      '-o', 'ConnectTimeout=5',
+      '-o', 'StrictHostKeyChecking=no',
+      '-i', ssh.key_file,
+      `${ssh.user}@${ssh.host}`,
+      'echo healthy'
+    ];
+    
+    const { stdout } = await execAsync(cmd[0], cmd.slice(1), { timeout: 5000 });
+    if (stdout.trim() === 'healthy') {
+      return { ok: true, message: 'OpenWrt adapter healthy (SSH OK)' };
+    }
+    
+    return { ok: false, message: 'SSH command failed' };
+  } catch (err) {
+    return { ok: false, message: `Health check failed: ${err.message}` };
+  }
+}

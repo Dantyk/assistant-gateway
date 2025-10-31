@@ -747,3 +747,56 @@ export async function handle(ctx) {
     // Note: vectorDb is managed as singleton in vector-store.mjs, don't close it here
   }
 }
+
+// ───────────────────────────────────────────────────────────────────────────────
+// Adapter Contract (required interface)
+// ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Initialize adapter instance (optional setup)
+ * @param {string} instanceId - Instance identifier
+ * @param {Object} instanceConfig - Instance configuration
+ */
+export async function init(instanceId, instanceConfig) {
+  // Notes adapter is stateless, no initialization needed
+  // Vector store singleton is initialized on-demand in handle()
+}
+
+/**
+ * List all operations supported by this adapter
+ * @returns {Array<{id: string, operation: string, params: Object}>}
+ */
+export function listOps() {
+  return BASE_CAPABILITIES.map(cap => ({
+    id: cap.id,
+    operation: cap.operation,
+    params: cap.params || {}
+  }));
+}
+
+/**
+ * Health check for adapter instance
+ * @param {Object} instanceConfig - Instance configuration
+ * @returns {Promise<{ok: boolean, message?: string}>}
+ */
+export async function health(instanceConfig) {
+  try {
+    // Check if database is accessible
+    const instancePath = path.resolve('data/instances');
+    const dsn = instanceConfig.connection?.dsn || 'file:./notes.db?mode=rwc';
+    const dbPath = path.resolve(instancePath, dsn.replace(/^file:/, '').split('?')[0].replace(/^\.\//, ''));
+    
+    if (!fs.existsSync(dbPath)) {
+      return { ok: false, message: `Database not found: ${dbPath}` };
+    }
+    
+    // Try to open database
+    const db = new Database(dbPath, { readonly: true });
+    const result = db.prepare('SELECT 1').get();
+    db.close();
+    
+    return { ok: true, message: 'Notes adapter healthy' };
+  } catch (err) {
+    return { ok: false, message: `Health check failed: ${err.message}` };
+  }
+}

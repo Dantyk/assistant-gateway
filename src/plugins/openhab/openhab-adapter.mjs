@@ -251,3 +251,50 @@ export async function handle(ctx) {
 
   return { ok: false, error: `unknown op: ${op}` };
 }
+
+// ───────────────────────────────────────────────────────────────────────────────
+// Adapter Contract (required interface)
+// ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Initialize adapter instance (optional setup)
+ * @param {string} instanceId - Instance identifier
+ * @param {Object} instanceConfig - Instance configuration
+ */
+export async function init(instanceId, instanceConfig) {
+  // OpenHAB adapter is stateless, no initialization needed
+}
+
+/**
+ * List all operations supported by this adapter
+ * @returns {Array<{id: string, operation: string, params: Object}>}
+ */
+export function listOps() {
+  return BASE_CAPABILITIES.map(cap => ({
+    id: cap.id,
+    operation: cap.operation,
+    params: cap.params || {}
+  }));
+}
+
+/**
+ * Health check for adapter instance
+ * @param {Object} instanceConfig - Instance configuration
+ * @returns {Promise<{ok: boolean, message?: string}>}
+ */
+export async function health(instanceConfig) {
+  try {
+    const baseUrl = instanceConfig.base_url || 'http://localhost:8080';
+    const response = await fetch(`${baseUrl}/rest/systeminfo`, {
+      headers: instanceConfig.auth_header ? { Authorization: instanceConfig.auth_header } : {}
+    });
+    
+    if (response.ok) {
+      return { ok: true, message: 'OpenHAB adapter healthy (REST API OK)' };
+    }
+    
+    return { ok: false, message: `REST API returned ${response.status}` };
+  } catch (err) {
+    return { ok: false, message: `Health check failed: ${err.message}` };
+  }
+}
