@@ -20,7 +20,7 @@ export default [
     ]
   },
 
-  // Base config for all JS/MJS files
+  // Base config for all JS/MJS files (Node.js)
   {
     files: ['**/*.js', '**/*.mjs'],
     languageOptions: {
@@ -42,6 +42,8 @@ export default [
       }],
       'no-console': 'off',  // Console logs are OK for server app
       'no-constant-condition': ['error', { checkLoops: false }],
+      'no-empty': ['warn', { allowEmptyCatch: true }],  // Allow empty catch blocks
+      'no-useless-escape': 'warn',  // Warn on unnecessary escapes
       
       // Code quality
       'no-var': 'error',
@@ -49,8 +51,63 @@ export default [
       'no-undef': 'error',
       
       // Async/await
-      'require-await': 'warn',
+      'require-await': 'off',  // Too noisy, allow async without await
       'no-async-promise-executor': 'warn'
+    }
+  },
+
+  // Browser code (PWA client)
+  {
+    files: ['public/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'script',  // Not modules
+      globals: {
+        ...globals.browser,
+        marked: 'readonly'  // External library
+      }
+    },
+    rules: {
+      'no-unused-vars': 'off',  // Lots of event handlers
+      'no-undef': 'error'
+    }
+  },
+
+  // Service Worker
+  {
+    files: ['public/sw.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'script',
+      globals: {
+        ...globals.serviceworker
+      }
+    },
+    rules: {
+      'no-undef': 'error'
+    }
+  },
+
+  // CLI scripts with top-level await
+  {
+    files: ['src/cli/**/*.mjs', 'scripts/**/*.mjs'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: {
+        ...globals.node,
+        ...globals.es2021
+      },
+      parserOptions: {
+        ecmaVersion: 2022,
+        sourceType: 'module',
+        ecmaFeatures: {
+          impliedStrict: true
+        }
+      }
+    },
+    rules: {
+      'no-unused-vars': 'warn'
     }
   },
 
@@ -58,7 +115,8 @@ export default [
   {
     files: ['test/**/*.mjs', 'test/**/*.js'],
     rules: {
-      'no-unused-vars': 'off'
+      'no-unused-vars': 'off',
+      'require-await': 'off'
     }
   }
 ];

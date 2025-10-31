@@ -109,43 +109,53 @@ try {
   
   const extractor = await pipeline('feature-extraction', embedModel);
   
+  // Generate embeddings for all notes first (async work outside transaction)
+  console.log(`   Generating embeddings...`);
+  const embeddings = [];
+  
+  for (let i = 0; i < notes.length; i++) {
+    const note = notes[i];
+    try {
+      const output = await extractor(note.value, { pooling: 'mean', normalize: true });
+      const embedding = Array.from(output.data);
+      
+      if (embedding.length !== dimension) {
+        console.warn(`\n   ⚠️  Note ${note.id} dimension mismatch: ${embedding.length} != ${dimension}`);
+        continue;
+      }
+      
+      embeddings.push({
+        noteId: note.id,
+        key: note.key,
+        embedding: JSON.stringify(embedding),
+        dimension
+      });
+      
+      if ((i + 1) % 10 === 0) {
+        process.stdout.write(`\r   Generated: ${i + 1}/${notes.length}`);
+      }
+    } catch (err) {
+      console.warn(`\n   ⚠️  Failed to generate embedding for note ${note.id}:`, err.message);
+    }
+  }
+  
+  console.log(`\n\n   Inserting ${embeddings.length} embeddings into DB...`);
+  
   // Prepare insert statement
   const insertStmt = vectorDb.prepare(`
     INSERT INTO embeddings (note_id, key, embedding, dim)
     VALUES (?, ?, ?, ?)
   `);
   
-  // Process notes in transaction
-  const insert = vectorDb.transaction((notes) => {
-    let indexed = 0;
-    for (const note of notes) {
-      try {
-        // Generate embedding for value
-        const output = await extractor(note.value, { pooling: 'mean', normalize: true });
-        const embedding = Array.from(output.data);
-        
-        if (embedding.length !== dimension) {
-          console.warn(`   ⚠️  Note ${note.id} dimension mismatch: ${embedding.length} != ${dimension}`);
-          continue;
-        }
-        
-        // Serialize embedding as JSON
-        const embeddingJson = JSON.stringify(embedding);
-        
-        insertStmt.run(note.id, note.key, embeddingJson, dimension);
-        indexed++;
-        
-        if (indexed % 10 === 0) {
-          process.stdout.write(`\r   Indexed: ${indexed}/${notes.length}`);
-        }
-      } catch (err) {
-        console.warn(`\n   ⚠️  Failed to index note ${note.id}:`, err.message);
-      }
+  // Insert embeddings in transaction (synchronous)
+  const insert = vectorDb.transaction((embeddings) => {
+    for (const emb of embeddings) {
+      insertStmt.run(emb.noteId, emb.key, emb.embedding, emb.dimension);
     }
-    return indexed;
+    return embeddings.length;
   });
   
-  const indexed = insert(notes);
+  const indexed = insert(embeddings);
   console.log(`\n\n✅ Rebuild complete: ${indexed}/${noteCount} notes indexed`);
   
 } catch (err) {
