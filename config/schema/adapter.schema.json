@@ -27,6 +27,32 @@
         }
       },
       "default": { "inherit": true, "disables": [], "extras": [] }
+    },
+    "worker": {
+      "type": "object",
+      "description": "Worker thread configuration for process isolation (shell/SSH adapters)",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { 
+          "type": "boolean", 
+          "default": false,
+          "description": "Force worker execution even for non-shell adapters" 
+        },
+        "concurrency": { 
+          "type": "integer", 
+          "minimum": 1, 
+          "maximum": 10,
+          "default": 2,
+          "description": "Maximum concurrent operations for this instance" 
+        },
+        "timeout_ms": { 
+          "type": "integer", 
+          "minimum": 1000,
+          "default": 15000,
+          "description": "Operation timeout in milliseconds" 
+        }
+      },
+      "default": { "enabled": false, "concurrency": 2, "timeout_ms": 15000 }
     }
   }
 }

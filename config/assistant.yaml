@@ -286,12 +286,13 @@ planner:
 # Server configuration
 server:
   # Optional API key for /api/* routes (leave commented to disable)
-  # api_key: "your-secret-api-key-here"
+  api_key: "your-secret-api-key-here"
   
   # CORS: Whitelist allowed origins (for browser access)
   # Default: http://localhost:7777 (if not specified)
   cors_allow_origins:
     - "http://localhost:7777"
+    - "http://127.0.0.1:7777"
     - "http://192.168.1.195:7777"  # Raspberry Pi local network access
 
 # Rate limiting (per-actor token bucket)

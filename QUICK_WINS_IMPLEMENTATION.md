@@ -148,14 +148,49 @@ curl -H "x-correlation-id: my-trace-123" http://localhost:7777/api/command \
 
 ---
 
-## ⏳ D) Procesová izolácia (worker_threads) (PENDING)
+## ✅ D) Procesová izolácia (worker_threads) (IMPLEMENTOVANÉ)
 
 **Účel:** Spúšťať "shell/network" adaptery v worker threads s concurrency control.
 
-**Plán:**
-- `src/core/exec/worker-runner.mjs` - pool + queue
-- `src/workers/adapter-worker.mjs` - worker script
-- `src/core/exec/dispatcher.mjs` - route cez worker pre SSH/shell adaptery
+**Zmeny:**
+1. **NEW:** `src/workers/adapter-worker.mjs`
+   - Worker script ktorý beží v izolovanej worker thread
+   - Dynamic import adapter modulu
+   - Executes `adapter.handle(ctx)` a vracia cez `parentPort`
+   - Error handling s structured errors {message, stack, code, name}
+
+2. **NEW:** `src/core/exec/worker-runner.mjs`
+   - Pool manager s per-instance concurrency control
+   - `configurePool(instanceId, {concurrency})` - init pool
+   - `runAdapter(instanceId, modulePath, job, opts)` - execute s queue
+   - `spawnJob(modulePath, job, timeoutMs)` - spawn worker s timeout
+   - `getPoolStats(instanceId)` - monitoring API
+   - `clearPools()` - cleanup pre testing
+   - FIFO queue keď concurrency limit exceeded
+   - Timeout protection (default 15s) s worker termination
+   - Auto-process queued tasks po completion
+
+3. **UPDATED:** `src/core/exec/dispatcher.mjs`
+   - Import `runAdapter`, `configurePool` z worker-runner
+   - Conditional routing v `dispatchToolCall()`:
+     - Shell adaptery (openwrt, kidsweb): worker pool
+     - Ostatné (notes, openhab): direct handle()
+   - Worker config support: concurrency, timeout_ms
+   - Error handling pre worker failures (code, message)
+
+4. **UPDATED:** `config/schema/adapter.schema.json`
+   - Pridaný `worker` object do adapter schema
+   - Properties: `enabled` (bool), `concurrency` (1-10), `timeout_ms` (min 1000)
+   - Defaults: enabled=false, concurrency=2, timeout_ms=15000
+   - Description: "Worker thread configuration for process isolation"
+
+**Worker pool features:**
+- **Per-instance pools:** každá inštancia má vlastný limit
+- **FIFO queue:** fair scheduling keď limit reached
+- **Timeout protection:** worker.terminate() po timeout
+- **Structured errors:** {ok, error: {code, message, stack}}
+- **Dynamic imports:** hot reload support bez reštartu
+- **Stats API:** `getPoolStats(instanceId)` pre monitoring
 
 **Config príklad:**
 ```yaml
@@ -167,7 +202,28 @@ adapters:
       timeout_ms: 15000
 ```
 
-**Status:** Not yet implemented
+**Použitie:**
+```javascript
+// Auto routing v dispatcheri
+const result = await dispatchToolCall(actor, context, instanceId, op, args, correlationId);
+
+// Worker použitý pre: openwrt, kidsweb
+// Direct handle pre: notes, openhab
+
+// Monitoring
+import { getPoolStats } from './core/exec/worker-runner.mjs';
+const stats = getPoolStats('kidsweb');
+console.log(stats); // {concurrency: 2, inFlight: 1, queued: 3}
+```
+
+**Výhody:**
+- **Process isolation:** SSH/shell crashes nespadia main thread
+- **Concurrency control:** max N paralelných SSH na inštanciu
+- **Timeout protection:** hung SSH connections sa terminujú
+- **Fair scheduling:** FIFO queue keď busy
+- **Backpressure:** queue limituje system load
+
+**Status:** ✅ DONE
 
 ---
 
@@ -258,7 +314,7 @@ import('./src/plugins/openwrt/openwrt-adapter.mjs').then(a => {
 - [x] Dispatcher validates and inits adapters
 - [x] ABAC policy layer (evalPolicies, dispatcher enforcement, schema, docs)
 - [x] Correlation IDs (middleware, dispatcher, logger auto-include)
-- [ ] Worker thread isolation
+- [x] Worker thread isolation (worker-runner, adapter-worker, dispatcher routing, schema)
 - [ ] Job queue
 - [ ] Error model
 

@@ -8,6 +8,7 @@ import { plan } from '../router/planner.mjs';
 import { redact } from '../telemetry/redact.mjs';
 import { ensureAdapter } from '../contracts/adapter.mjs';
 import { evalPolicies } from '../policy/abac.mjs';
+import { runAdapter, configurePool } from './worker-runner.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -290,16 +291,52 @@ export async function dispatchToolCall(args, globalCfg) {
     };
   }
 
+  // Build adapter context
+  const ctx = {
+    instanceId: reg.id,
+    instancePath: reg.path,
+    instanceConfig: reg.config,
+    op,
+    args: opArgs || {},
+    globalCfg,
+    correlationId: correlationId || 'unknown',
+  };
+
+  // Determine if adapter should run in worker thread
+  const useWorker = (reg.type === 'openwrt' || reg.type === 'kidsweb') || reg.config.worker?.enabled;
+
   try {
-    const out = await reg.adapter.handle({
-      instanceId: reg.id,
-      instancePath: reg.path,
-      instanceConfig: reg.config,
-      op,
-      args: opArgs || {},
-      globalCfg,
-      correlationId: correlationId || 'unknown',
-    });
+    let out;
+    
+    if (useWorker) {
+      // Route through worker pool for process isolation
+      const modulePath = reg.type === 'kidsweb' 
+        ? `./src/instances/kidsweb/kidsweb-adapter.mjs`
+        : `./src/plugins/${reg.type}/${reg.type}-adapter.mjs`;
+      
+      const workerOpts = {
+        concurrency: reg.config.worker?.concurrency || 2,
+        timeoutMs: reg.config.worker?.timeout_ms || 15000,
+      };
+      
+      // Ensure pool is configured
+      configurePool(reg.id, workerOpts);
+      
+      // Execute in worker
+      const result = await runAdapter(reg.id, modulePath, { ctx }, workerOpts);
+      
+      if (!result.ok) {
+        const err = result.error || {};
+        console.error('[dispatcher] Worker failed:', redact(err.message || 'unknown'));
+        return { ok: false, error: err.message || 'Worker execution failed', code: err.code };
+      }
+      
+      out = result.result;
+    } else {
+      // Direct execution in main thread
+      out = await reg.adapter.handle(ctx);
+    }
+    
     return out;
   } catch (e) {
     // Redact sensitive data from error logs
