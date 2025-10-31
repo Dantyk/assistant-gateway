@@ -4,6 +4,7 @@
 # IP-based Single Sign-On (SSO)
 # Maps IP addresses to user IDs for automatic authentication
 ip_to_user_map:
+  "127.0.0.1": "lubo"          # Localhost (admin access)
   "192.168.1.74": "lubo"       # Ľubo's desktop
   "192.168.1.100": "daniel"    # Daniel's laptop
   "192.168.1.101": "mama"      # Mama's tablet
