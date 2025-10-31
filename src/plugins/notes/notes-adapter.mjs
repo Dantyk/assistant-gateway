@@ -80,7 +80,7 @@ export const BASE_CAPABILITIES = [
     id: 'vectors.reindex',
     description: 'Reindex all notes for semantic search (admin only)',
     examples: ['reindex', 'reindexuj', 'rebuild index'],
-    operation: 'vectors_reindex',
+    operation: 'notes_reindex_vectors',
     params: { required: [] },
     tags: ['admin-only']
   }
