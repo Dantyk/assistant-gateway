@@ -41,13 +41,6 @@ if (!fs.existsSync(instPath)) {
 
 const instConfig = yaml.load(fs.readFileSync(instPath, 'utf8'));
 
-// Resolve paths (handle both relative and absolute)
-const resolvePath = (p) => {
-  if (!p) return null;
-  if (path.isAbsolute(p)) return p;
-  return path.resolve(path.dirname(instPath), p);
-};
-
 // Try to get paths from storage section first, then fall back to connection/semantic
 let notesDbPath = instConfig.storage?.notes_db;
 let vectorDbPath = instConfig.storage?.vector_db;
@@ -57,17 +50,25 @@ if (!notesDbPath && instConfig.connection?.dsn) {
   // Extract path from DSN like "file:./notes.db?mode=rwc"
   const dsnMatch = instConfig.connection.dsn.match(/file:([^?]+)/);
   if (dsnMatch) {
-    notesDbPath = dsnMatch[1].replace(/^\.\//, 'data/instances/');
+    // Remove ./ prefix and prepend data/instances/
+    notesDbPath = dsnMatch[1].replace(/^\.\//, '');
+    notesDbPath = path.join('data/instances', notesDbPath);
   }
 }
 
 if (!vectorDbPath && instConfig.semantic?.index_path) {
-  vectorDbPath = instConfig.semantic.index_path.replace(/^\.\//, 'data/instances/');
+  // Remove ./ prefix and prepend data/instances/
+  vectorDbPath = instConfig.semantic.index_path.replace(/^\.\//, '');
+  vectorDbPath = path.join('data/instances', vectorDbPath);
 }
 
-// Resolve to absolute paths
-notesDbPath = resolvePath(notesDbPath);
-vectorDbPath = resolvePath(vectorDbPath);
+// Resolve to absolute paths (relative to workspace root, not config dir)
+if (notesDbPath && !path.isAbsolute(notesDbPath)) {
+  notesDbPath = path.resolve(base, notesDbPath);
+}
+if (vectorDbPath && !path.isAbsolute(vectorDbPath)) {
+  vectorDbPath = path.resolve(base, vectorDbPath);
+}
 
 if (!notesDbPath || !vectorDbPath) {
   console.error(`❌ Instance config missing storage paths`);
