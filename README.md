@@ -37,8 +37,8 @@ npm install
 npm start
 ```
 
-Server beží na: **http://localhost:8088**  
-Web klient: **http://localhost:8088/assistant/**
+Server beží na: **http://localhost:7777**  
+Web klient: **http://localhost:7777/assistant/**
 
 > **Poznámka k `models/` adresáru:**  
 > Pri prvom spustení sa ML modely (napr. `all-MiniLM-L6-v2`) **automaticky stiahnu** z HuggingFace Hub cez `@xenova/transformers`. Adresár `models/` slúži ako cache a **nie je súčasťou Git repozitára**.
@@ -277,7 +277,7 @@ cp config/users.example.yaml config/users.yaml
 npm start
 
 # Run with custom port
-PORT=8080 npm start
+PORT=8088 npm start
 ```
 
 ### Testing
@@ -299,13 +299,13 @@ node --test test/openwrt-security.test.mjs
 
 ### CORS Configuration
 
-By default, the server allows **only same-origin** and `http://localhost:8088`.  
+By default, the server allows **only same-origin** and `http://localhost:7777`.  
 To allow additional origins, configure in `config/assistant.yaml`:
 
 ```yaml
 server:
   cors_allow_origins:
-    - http://localhost:8088
+    - http://localhost:7777
     - http://192.168.1.100:3000
     - https://assistant.example.com
 ```
@@ -362,11 +362,12 @@ Uses **AJV 8.x** in strict mode. CI/CD runs this automatically on config changes
 
 ### Port Configuration
 
-Application uses port **8088** consistently across:
-- `.env.example` → `PORT=8088`
-- `Dockerfile` → `EXPOSE 8088`
-- `compose.yaml` → `8088:8088`
-- README examples → `http://localhost:8088`
+Application uses port **7777** by default:
+- `.env.example` → `PORT=7777` (change as needed)
+- `Dockerfile` → `EXPOSE 8088` (flexible for Docker)
+- `compose.yaml` → `8088:8088` (Docker mapping)
+- Default code fallback → `7777`
+- README examples → `http://localhost:7777`
 
 ---
 
