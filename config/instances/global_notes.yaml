@@ -43,3 +43,4 @@ ops:
     note_set: {}                        # automatická kategorizácia pomocou semantic mappingu
     smart_note_set: {}                  # inteligentné uloženie s domain routing
     note_delete: {}
+    notes_reindex_vectors: {}           # reindexácia všetkých poznámok (admin only)
