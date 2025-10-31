@@ -1,0 +1,67 @@
+# users.example.yaml
+# User identification and role-based access control (RBAC)
+# COPY THIS FILE TO users.yaml AND CUSTOMIZE WITH YOUR REAL VALUES
+
+# IP-based Single Sign-On (SSO)
+# Maps IP addresses to user IDs for automatic authentication
+ip_to_user_map:
+  "192.168.1.100": "user1"      # Example: Desktop PC
+  "192.168.1.101": "user2"      # Example: Laptop
+  "192.168.1.102": "user3"      # Example: Tablet
+
+# CIDR-based user mapping (for dynamic IPs)
+ip_cidr_to_user:
+  - cidr: "192.168.1.10/32"
+    user: "user4"
+  - cidr: "192.168.1.200/29"    # Range 192.168.1.200-207
+    user: "guest"
+
+# Role definitions
+roles:
+  - id: "admin"
+    members_from:
+      - "header.X-User-ID in admins_list"
+      - "cookie.user_id in admins_list"
+      - "actor in admins_list"
+  
+  - id: "parent"
+    members_from:
+      - "global_notes.profile.${actor}.is_parent == true"
+  
+  - id: "guest"
+    members_from:
+      - "ip in guest_cidr"
+  
+  - id: "kid"
+    members_from:
+      - "global_notes.profile.${actor}.is_kid == true"
+
+# User list assignments
+admins_list:
+  - "user1"
+  - "user2"
+
+guest_cidr:
+  - "192.168.1.200/29"
+
+# User profiles (optional metadata)
+users:
+  - id: "user1"
+    name: "Administrator"
+    default_role: "admin"
+    preferred_language: "sk"
+  
+  - id: "user2"
+    name: "Parent User"
+    default_role: "parent"
+    preferred_language: "sk"
+  
+  - id: "user3"
+    name: "Child User"
+    default_role: "kid"
+    preferred_language: "sk"
+  
+  - id: "guest"
+    name: "Guest"
+    default_role: "guest"
+    preferred_language: "en"

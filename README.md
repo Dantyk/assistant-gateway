@@ -77,12 +77,14 @@ src/
     notes/                     # SQLite notes + vector search
     openhab/                   # OpenHAB REST API
     openwrt/                   # Generic OpenWrt SSH
-    kidsweb/                   # Specialized OpenWrt (extends openwrt)
+  instances/                   # Instance-specific code (extends plugins)
+    kidsweb/                   # Specialized OpenWrt adapter
 
-instances/                     # Instance configurations
-  notes/global_notes/
-  openhab/oh_home/, oh_cabin/
-  openwrt/kidsweb/, standardweb/
+config/
+  instances/                   # Instance configurations (YAML)
+    global_notes.yaml
+    oh_home.yaml, oh_cabin.yaml
+    kidsweb.yaml, standardweb.yaml
 
 prompts/                       # AI instructions
   system_prompt.md
@@ -139,18 +141,18 @@ domains:
 plugins:
   - id: "oh_home"
     type: "openhab"
-    path: "./instances/openhab/oh_home"
+    config_path: "config/instances/oh_home.yaml"
   
   - id: "kidsweb"
     type: "kidsweb"  # Specialized adapter (extends openwrt)
-    path: "./instances/openwrt/kidsweb"
+    config_path: "config/instances/kidsweb.yaml"
 ```
 
-### Instance Config (`instances/{type}/{id}/config.yaml`)
+### Instance Config (e.g., `config/instances/oh_home.yaml`)
 
 ```yaml
 driver: openhab  # or openwrt, kidsweb, notes
-instructions_file: "./{instance_id}.md"
+instructions_file: "prompts/instances/oh_home.md"
 connection:
   http:
     base_url: "${OPENHAB_HOME_BASE_URL}"
@@ -259,20 +261,36 @@ Server vracia 2 verzie textu:
 
 ---
 
-## �🛠️ Development
+## 🛠️ Development
+
+### Initial Setup
 
 ```bash
 # Install dependencies
 npm install
+
+# Copy user config template
+cp config/users.example.yaml config/users.yaml
+# Edit config/users.yaml with your real IP addresses and user mappings
 
 # Run server
 npm start
 
 # Run with custom port
 PORT=8080 npm start
+```
 
+### Testing
+
+```bash
 # Test instance configuration
 node test/test-single-command.mjs
+
+# Validate configuration
+npm run validate:config
+
+# Run security tests
+node --test test/openwrt-security.test.mjs
 ```
 
 ---

@@ -9,6 +9,10 @@ npm-debug.log*
 .env.*
 !/.env.example
 
+# --- USER CONFIG (private IP mappings) ---
+/config/users.yaml          # ignored (contains real IPs/names)
+!/config/users.example.yaml # keep example tracked
+
 # --- SECRETS (SSH keys, credentials) ---
 /secrets/**                 # ignoruj všetko v secrets
 !/secrets/                  # ale priečinok samotný nech je verzovaný
