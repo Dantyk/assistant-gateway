@@ -92,6 +92,20 @@ try {
   notesDb = new Database(notesDbPath, { readonly: true });
   vectorDb = new Database(vectorDbPath);
   
+  // Initialize vector DB schema (idempotent - creates table if not exists)
+  vectorDb.prepare(`
+    CREATE TABLE IF NOT EXISTS embeddings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      note_key TEXT NOT NULL UNIQUE,
+      embedding_json TEXT NOT NULL,
+      text TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      model TEXT,
+      dimension INTEGER
+    )
+  `).run();
+  
   console.log(`✅ Databases opened`);
 } catch (err) {
   console.error(`❌ Failed to open databases:`, err.message);
