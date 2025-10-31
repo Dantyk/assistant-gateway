@@ -283,6 +283,14 @@ planner:
       - "wifi.set"          # Changing WiFi password
       # Add more risky capability IDs as needed
 
+# Server configuration
+server:
+  # CORS: Whitelist allowed origins (for browser access)
+  # Default: http://localhost:8088 (if not specified)
+  cors_allow_origins:
+    - "http://localhost:8088"
+    - "http://192.168.1.195:8088"  # Raspberry Pi local network access
+
 # Rate limiting (per-actor token bucket)
 rate_limit:
   capacity: 20           # Max tokens per actor bucket
