@@ -295,7 +295,82 @@ node --test test/openwrt-security.test.mjs
 
 ---
 
-## 📝 License
+## � Security & Operations
+
+### CORS Configuration
+
+By default, the server allows **only same-origin** and `http://localhost:8088`.  
+To allow additional origins, configure in `config/assistant.yaml`:
+
+```yaml
+server:
+  cors_allow_origins:
+    - http://localhost:8088
+    - http://192.168.1.100:3000
+    - https://assistant.example.com
+```
+
+**Security:** Unauthorized origins are blocked with detailed error logs for debugging.
+
+### OpenWrt Adapter Security
+
+The OpenWrt adapter protects against **command injection** via:
+
+1. **SAFE() validator** - Only allows `[a-zA-Z0-9._-]` in identifiers (UCI paths, service names, packages)
+2. **Base64 encoding** - Values are base64-encoded before passing to shell
+3. **sh() escaper** - Properly escapes single quotes for shell safety
+
+**SSH Security:**
+- **Strict host key checking** enabled by default (prevents MITM attacks)
+- Configurable `known_hosts_file` for host verification
+- Insecure mode available only for dev/test (logs warning)
+
+Example secure SSH config:
+
+```yaml
+# config/instances/kidsweb.yaml
+connection:
+  ssh:
+    host: 192.168.1.1
+    user: root
+    key_path: ../../secrets/instances/kidsweb_ssh_key_new
+    known_hosts_file: ../../secrets/instances/known_hosts
+    timeout_ms: 30000
+    # insecure_hostkey: false  # Default - don't set in production
+```
+
+### Vector Database Dimension Guard
+
+The vector store validates that embedding dimensions match on init.  
+If stored dimension ≠ configured dimension → throws error with remediation steps:
+
+1. Delete DB and reindex: `rm data/vectors.db && restart server`
+2. Run reindex via API: `POST /api/assistant { "input": "reindex vectors" }`
+3. Update config to match stored dimension
+
+**Prevents:** Silent data corruption from model changes (e.g., 384D → 1536D).
+
+### Configuration Validation
+
+Validate config against JSON schema before deployment:
+
+```bash
+npm run validate:config
+```
+
+Uses **AJV 8.x** in strict mode. CI/CD runs this automatically on config changes (`.github/workflows/config-validate.yml`).
+
+### Port Configuration
+
+Application uses port **8088** consistently across:
+- `.env.example` → `PORT=8088`
+- `Dockerfile` → `EXPOSE 8088`
+- `compose.yaml` → `8088:8088`
+- README examples → `http://localhost:8088`
+
+---
+
+## �📝 License
 
 MIT
 
