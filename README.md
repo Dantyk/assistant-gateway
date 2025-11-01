@@ -3,14 +3,14 @@
 Jednoduchý **domáci AI asistent** (Node.js) s jednotným REST rozhraním, ktorý:
 - prijíma prirodzené dopyty,
 - cez **OpenAI Chat Completions + tool calling** rozhodne, _čo_ treba spraviť,
-- zavolá príslušný **plugin** definovaný v **doménach**,
+- zavolá príslušný **plugin/adapter** pre danú inštanciu,
 - spojí výsledky do prehľadnej odpovede a vráti ich web klientovi (PWA).
 
 ---
 
 ## ✨ Hlavné vlastnosti
 
-- **Domény** (`my-smarthome`, `my-intranet`) - Konverzačné témy kombinujúce instance  
+- **Profiles** (`intranet`, `smarthome`) - User context and preferred instances
 - **Instance** (`oh_home`, `kidsweb`) - Konkrétne konfigurácie pre pluginy  
 - **Pluginy** (`openhab`, `openwrt`, `notes`) - Technologické adaptery  
 - **Notes** (SQLite) - Znalostná DB s vector search (embeddings)  
@@ -82,7 +82,7 @@ PORT=7777
 ```
 src/
   server.mjs                   # HTTP server + OpenAI orchestration
-  core/                        # Core services (routing, prompt building)
+  core/                        # Core services (planner, dispatcher)
   plugins/                     # Technology adapters
     notes/                     # SQLite notes + vector search
     openhab/                   # OpenHAB REST API
@@ -95,13 +95,14 @@ config/
     global_notes.yaml
     oh_home.yaml, oh_cabin.yaml
     kidsweb.yaml, standardweb.yaml
+  profiles/                    # User profile configurations
+  users.yaml                   # User-to-role mappings
 
 prompts/                       # AI instructions
   system_prompt.md
-  domains/                     # Domain-specific instructions
+  profiles/                    # Profile-specific instructions
 
 public/                        # PWA client
-assistant.config.yaml          # Main configuration
 ```
 
 **📄 Full structure:** [`PROJECT_STRUCTURE.md`](./PROJECT_STRUCTURE.md)
@@ -110,20 +111,23 @@ assistant.config.yaml          # Main configuration
 
 ## 🏗️ Architecture
 
-**3-layer hierarchy:**
-1. **Domains** → Conversational topics (e.g., "my-smarthome", "my-intranet")
-2. **Instances** → Concrete configurations (e.g., "oh_home", "kidsweb")
-3. **Plugins** → Technology adapters (e.g., "openhab", "openwrt", "notes")
+**2-layer hierarchy:**
+1. **Instances** → Concrete configurations (e.g., "oh_home", "kidsweb")
+2. **Plugins** → Technology adapters (e.g., "openhab", "openwrt", "notes")
+
+**Profiles** provide user-specific context and preferred instances for routing.
 
 **Example:**
 ```yaml
-Domain: my-smarthome
-  ├─ Instance: oh_home (plugin: openhab)
-  └─ Instance: oh_cabin (plugin: openhab)
+Instances:
+  ├─ oh_home (plugin: openhab)
+  ├─ oh_cabin (plugin: openhab)
+  ├─ kidsweb (plugin: kidsweb - extends openwrt)
+  └─ global_notes (plugin: notes)
 
-Domain: my-intranet
-  ├─ Instance: kidsweb (plugin: kidsweb - extends openwrt)
-  └─ Instance: standardweb (plugin: openwrt)
+Profiles:
+  ├─ intranet (prefers: kidsweb, standardweb)
+  └─ smarthome (prefers: oh_home, oh_cabin)
 ```
 
 **📖 Detailed architecture:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)
@@ -132,30 +136,27 @@ Domain: my-intranet
 
 ## 🔧 Configuration
 
-### Main Config (`assistant.config.yaml`)
+### Main Config (`config/assistant.yaml`)
 
 ```yaml
-domains:
-  - name: "my-smarthome"
-    enabled: true
-    instructions:
-      file: "domains/my-smarthome.md"
-    plugins: ["oh_home", "oh_cabin"]
-
-  - name: "my-intranet"
-    enabled: true
-    instructions:
-      file: "domains/my-intranet.md"
-    plugins: ["kidsweb", "standardweb"]
-
-plugins:
-  - id: "oh_home"
-    type: "openhab"
-    config_path: "config/instances/oh_home.yaml"
+instances:
+  global_notes:
+    driver: notes
+    config: ./instances/global_notes.yaml
   
-  - id: "kidsweb"
-    type: "kidsweb"  # Specialized adapter (extends openwrt)
-    config_path: "config/instances/kidsweb.yaml"
+  oh_home:
+    driver: openhab
+    config: ./instances/oh_home.yaml
+  
+  kidsweb:
+    driver: kidsweb  # Specialized adapter (extends openwrt)
+    config: ./instances/kidsweb.yaml
+
+profiles:
+  intranet:
+    config: ./profiles/intranet.yaml
+  smarthome:
+    config: ./profiles/smarthome.yaml
 ```
 
 ### Instance Config (e.g., `config/instances/oh_home.yaml`)
