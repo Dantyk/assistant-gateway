@@ -1,0 +1,387 @@
+openapi: 3.0.3
+info:
+  title: Assistant Gateway API
+  version: 1.0.0
+  description: |
+    REST API for Assistant Gateway - AI-powered home automation assistant
+    
+    Features:
+    - Natural language command processing
+    - Multi-instance adapter routing
+    - ABAC policy enforcement
+    - Async job queue
+
+servers:
+  - url: http://localhost:7777
+    description: Local development server
+
+paths:
+  /healthz:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags: [System]
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      operationId: getMetrics
+      tags: [System]
+      responses:
+        '200':
+          description: Prometheus-formatted metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: |
+                  # HELP assistant_requests_total Total number of assistant requests
+                  # TYPE assistant_requests_total counter
+                  assistant_requests_total 42
+
+  /api/assistant:
+    post:
+      summary: Process assistant command
+      operationId: processCommand
+      tags: [Assistant]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantRequest'
+      responses:
+        '200':
+          description: Command processed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/jobs:
+    get:
+      summary: List background jobs
+      operationId: listJobs
+      tags: [Jobs]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, running, completed, failed]
+          description: Filter by job status
+      responses:
+        '200':
+          description: Job list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobListResponse'
+    
+    post:
+      summary: Create background job
+      operationId: createJob
+      tags: [Jobs]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJobRequest'
+      responses:
+        '201':
+          description: Job created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/jobs/{id}:
+    get:
+      summary: Get job status
+      operationId: getJob
+      tags: [Jobs]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Job ID
+      responses:
+        '200':
+          description: Job details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    
+    delete:
+      summary: Cancel or delete job
+      operationId: deleteJob
+      tags: [Jobs]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Job ID
+      responses:
+        '204':
+          description: Job deleted
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        uptime:
+          type: number
+          description: Server uptime in seconds
+        version:
+          type: string
+          example: "1.0.0"
+
+    AssistantRequest:
+      type: object
+      required: [input]
+      properties:
+        input:
+          type: string
+          description: Natural language command
+          example: "zapni svetlo v obývačke"
+        instance:
+          type: string
+          description: Target instance ID (optional, auto-detected if omitted)
+          example: "oh_home"
+        actor:
+          type: string
+          description: User ID for tracking and policy enforcement
+          example: "user123"
+        profile:
+          type: string
+          description: User profile for context and preferences
+          example: "smarthome"
+
+    AssistantResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          description: Success flag
+        result:
+          type: object
+          description: Command result (structure varies by operation)
+          additionalProperties: true
+        error:
+          type: string
+          description: Error message (present when ok=false)
+        metadata:
+          type: object
+          description: Execution metadata
+          properties:
+            duration:
+              type: number
+              description: Execution time in milliseconds
+            instance:
+              type: string
+              description: Instance that handled the request
+            capability:
+              type: string
+              description: Capability that was invoked
+
+    CreateJobRequest:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          description: Job type
+          example: "vector_reindex"
+        payload:
+          type: object
+          description: Job-specific parameters
+          additionalProperties: true
+        priority:
+          type: integer
+          description: Job priority (higher = more urgent)
+          default: 0
+
+    Job:
+      type: object
+      required: [id, type, status, createdAt]
+      properties:
+        id:
+          type: string
+          description: Unique job ID
+          example: "job_abc123"
+        type:
+          type: string
+          description: Job type
+          example: "vector_reindex"
+        status:
+          type: string
+          enum: [pending, running, completed, failed]
+          description: Current job status
+        payload:
+          type: object
+          description: Job parameters
+          additionalProperties: true
+        result:
+          type: object
+          description: Job result (present when completed)
+          additionalProperties: true
+        error:
+          type: string
+          description: Error message (present when failed)
+        createdAt:
+          type: string
+          format: date-time
+          description: Job creation timestamp
+        startedAt:
+          type: string
+          format: date-time
+          description: Job start timestamp
+        completedAt:
+          type: string
+          format: date-time
+          description: Job completion timestamp
+        progress:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Job progress percentage
+
+    JobListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Job'
+        total:
+          type: integer
+          description: Total number of jobs
+        page:
+          type: integer
+          description: Current page
+        pageSize:
+          type: integer
+          description: Items per page
+
+    Error:
+      type: object
+      required: [ok, error]
+      properties:
+        ok:
+          type: boolean
+          example: false
+        error:
+          type: string
+          description: Error message
+        code:
+          type: string
+          description: Error code
+        details:
+          type: object
+          description: Additional error context
+          additionalProperties: true
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            ok: false
+            error: "Missing required field: input"
+            code: "ERR_BAD_REQUEST"
+
+    Forbidden:
+      description: Access denied by policy
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            ok: false
+            error: "Policy denied: role_denied"
+            code: "ERR_POLICY_DENIED"
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            ok: false
+            error: "Job not found: job_abc123"
+            code: "ERR_NOT_FOUND"
+
+    RateLimitExceeded:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - type: object
+                properties:
+                  retryAfter:
+                    type: integer
+                    description: Seconds until retry allowed
+          example:
+            ok: false
+            error: "Rate limit exceeded. Skús to znova o chvíľu."
+            code: "ERR_RATE_LIMIT"
+            retryAfter: 60
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            ok: false
+            error: "Internal server error"
+            code: "ERR_INTERNAL"
+
+tags:
+  - name: System
+    description: System health and metrics
+  - name: Assistant
+    description: Natural language command processing
+  - name: Jobs
+    description: Background job management

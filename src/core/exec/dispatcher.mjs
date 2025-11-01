@@ -1,4 +1,28 @@
+// @ts-check
 // src/core/exec/dispatcher.mjs
+
+/**
+ * @typedef {Object} RequestContext
+ * @property {string} requestId - Unique request identifier
+ * @property {string} [actor] - User ID
+ * @property {string} [role] - User role (admin|parent|kid|guest)
+ * @property {string} [ip] - Client IP address
+ * @property {Record<string, any>} [meta] - Additional metadata
+ */
+
+/**
+ * @typedef {Object} CapabilityRequest
+ * @property {string} plugin - Plugin name
+ * @property {string} instance - Instance ID
+ * @property {string} op - Operation name
+ * @property {any} args - Operation arguments
+ * @property {string} [capability] - Full capability name (plugin.operation)
+ * @property {string} [actor] - User ID
+ * @property {string} [role] - User role
+ * @property {string} [ip] - Client IP
+ * @property {string} [correlationId] - Request correlation ID
+ */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
@@ -324,9 +348,16 @@ export async function dispatchToolCall(args, globalCfg) {
         ? `./src/instances/kidsweb/kidsweb-adapter.mjs`
         : `./src/plugins/${reg.type}/${reg.type}-adapter.mjs`;
       
+      // Read worker config from global config with fallbacks
+      const workerCfg = globalCfg.workers || {};
       const workerOpts = {
         concurrency: reg.config.worker?.concurrency || 2,
-        timeoutMs: reg.config.worker?.timeout_ms || 15000,
+        timeoutMs: workerCfg.timeoutMs || reg.config.worker?.timeout_ms || 15000,
+        resourceLimits: workerCfg.resourceLimits ? {
+          maxOldGenerationSizeMb: workerCfg.resourceLimits.maxOldGenerationSizeMb || 128,
+          maxYoungGenerationSizeMb: workerCfg.resourceLimits.maxYoungGenerationSizeMb || 64,
+          stackSizeMb: workerCfg.resourceLimits.stackSizeMb || 4,
+        } : null,
       };
       
       // Ensure pool is configured

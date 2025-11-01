@@ -47,7 +47,20 @@
       "properties": {
         "capacity": { "type": "number", "description": "Token bucket capacity per actor" },
         "refill_rate": { "type": "number", "description": "Tokens added per refill interval" },
-        "refill_interval": { "type": "number", "description": "Refill interval in milliseconds" }
+        "refill_interval": { "type": "number", "description": "Refill interval in milliseconds" },
+        "roles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "points": { "type": "integer", "minimum": 1, "description": "Max requests in duration window" },
+              "durationSec": { "type": "integer", "minimum": 1, "description": "Time window in seconds" }
+            },
+            "required": ["points", "durationSec"]
+          },
+          "description": "Per-role rate limit overrides"
+        }
       }
     },
     "policies": {
@@ -92,8 +105,30 @@
             },
             "required": ["from", "to"],
             "description": "Allowed time window"
+          },
+          "allow": { "type": "boolean", "description": "Allow matching requests (mutually exclusive with deny)" },
+          "deny": { "type": "boolean", "description": "Deny matching requests (mutually exclusive with allow)" }
+        },
+        "oneOf": [
+          { "required": ["allow"] },
+          { "required": ["deny"] }
+        ]
+      }
+    },
+    "workers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resourceLimits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxOldGenerationSizeMb": { "type": "integer", "minimum": 1, "description": "Max old generation memory (MB)" },
+            "maxYoungGenerationSizeMb": { "type": "integer", "minimum": 1, "description": "Max young generation memory (MB)" },
+            "stackSizeMb": { "type": "integer", "minimum": 1, "description": "Max stack size (MB)" }
           }
-        }
+        },
+        "timeoutMs": { "type": "integer", "minimum": 1, "description": "Worker timeout (milliseconds)" }
       }
     }
   },

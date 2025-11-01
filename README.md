@@ -770,6 +770,205 @@ npm start
 
 ---
 
+## �️ Production Hardening
+
+### ABAC Baseline (Default-Deny Policies)
+
+The system implements **Attribute-Based Access Control (ABAC)** with a **default-deny** policy model for enhanced security.
+
+**Key features:**
+- **Default-deny** - Explicit allow required (`allow: true` in policies)
+- **Time-based access** - Restrict operations to time windows (`time: { from: "08:00", to: "22:00" }`)
+- **IP-based access** - Limit operations to specific networks (`ip_cidr: ["192.168.1.0/24"]`)
+- **Role-based access** - Enforce role hierarchy (`roles: ["admin", "parent"]`)
+- **Capability granularity** - Control specific operations (`capabilities: ["openwrt.wifi_password"]`)
+
+**Example policy (in `config/assistant.yaml`):**
+```yaml
+policies:
+  # 1) Default-deny all
+  - name: "default_deny_all"
+    deny: true
+    capabilities: ["*"]
+    reason: "Baseline: explicit allow required"
+
+  # 2) Admin can manage WiFi
+  - name: "admin_wifi_management"
+    allow: true
+    roles: ["admin"]
+    capabilities: ["openwrt.wifi_password", "openwrt.dhcp", "openwrt.firewall"]
+    time:
+      from: "08:00"
+      to: "22:00"
+
+  # 3) All authenticated users can search notes
+  - name: "notes_read_access"
+    allow: true
+    roles: ["admin", "parent", "guest", "kid"]
+    capabilities: ["notes.search", "notes.get"]
+```
+
+**Policy evaluation:**
+1. Policies evaluated in order (top to bottom)
+2. First matching policy wins
+3. If no match → **DENY** (fail-safe default)
+4. Use `allow: true` or `deny: true` (mutually exclusive)
+
+**Schema validation:** See `config/schema/assistant.schema.json` for policy structure.
+
+---
+
+### OpenAPI Specification & Type Generation
+
+The project includes a complete **OpenAPI 3.0.3 specification** for API documentation and **TypeScript type generation**.
+
+**Specification file:** `openapi/openapi.yaml`
+
+**Endpoints:**
+- `GET /healthz` - Health check
+- `GET /metrics` - Prometheus metrics
+- `POST /api/assistant` - Main assistant endpoint
+- `GET /api/jobs` - List jobs
+- `GET /api/jobs/{id}` - Get job details
+
+**Generate TypeScript types:**
+```bash
+npm run openapi:types
+```
+
+This creates `src/types/openapi.d.ts` with type-safe API definitions.
+
+**Usage in code:**
+```javascript
+/**
+ * @type {import('./types/openapi').paths['/api/assistant']['post']['requestBody']['content']['application/json']}
+ */
+const request = {
+  query: "Zapni svetlo v obývačke",
+  actor: "david",
+  domain: "smarthome"
+};
+```
+
+**Tooling:**
+- Library: `openapi-typescript@^6.7.0` (dev dependency)
+- Schema validation: AJV with generated types
+- IDE support: Full autocomplete for request/response shapes
+
+---
+
+### Worker Thread Hardening (Resource Limits)
+
+Worker threads now enforce **memory and stack limits** to prevent resource exhaustion from runaway adapters.
+
+**Default limits (in `config/assistant.yaml`):**
+```yaml
+workers:
+  timeoutMs: 15000  # 15s timeout per job
+  resourceLimits:
+    maxOldGenerationSizeMb: 128   # Old heap: 128 MB
+    maxYoungGenerationSizeMb: 64  # Young heap: 64 MB
+    stackSizeMb: 4                # Stack: 4 MB
+```
+
+**Behavior:**
+- Worker exceeds limits → V8 terminates process
+- Job fails with `RangeError` or `out of memory` error
+- Parent process remains stable (no cascading failures)
+- Timeout prevents indefinite hangs
+
+**Tuning guide:**
+- **Low-memory environments** (Raspberry Pi): Reduce to 64/32/2 MB
+- **High-load APIs**: Increase to 256/128/8 MB
+- **Short-lived jobs**: Reduce timeout to 5-10s
+- **Long-running tasks** (LLM inference): Increase to 30-60s
+
+**Implementation:** See `src/core/exec/worker-runner.mjs` and `src/core/exec/dispatcher.mjs`.
+
+---
+
+### Per-Role Rate Limiting
+
+Rate limits now support **role-based buckets** for granular traffic control.
+
+**Default role limits (in `config/assistant.yaml`):**
+```yaml
+rate_limit:
+  roles:
+    admin:   { points: 120, durationSec: 60 }  # 120 req/min (generous)
+    parent:  { points: 60, durationSec: 60 }   # 60 req/min (moderate)
+    guest:   { points: 20, durationSec: 60 }   # 20 req/min (limited)
+    kid:     { points: 10, durationSec: 60 }   # 10 req/min (restricted)
+```
+
+**Behavior:**
+- Each role has a **separate token bucket**
+- Bucket refills at `points / durationSec` rate
+- Request exceeds bucket → `429 Too Many Requests` with role in message
+- Fallback to global limiter if role not configured
+
+**Response on limit:**
+```json
+{
+  "error": "Rate limit exceeded for role 'kid'. Try again in 5s."
+}
+```
+
+**Tuning guide:**
+- **High-trust users** (admin): 120-240 req/min
+- **Family members** (parent): 60-120 req/min
+- **Guests**: 20-40 req/min
+- **Kids**: 10-20 req/min (prevent abuse)
+
+**Implementation:** See `src/core/http/rate-limit.mjs`.
+
+---
+
+### Type Safety (JSDoc + @ts-check)
+
+Critical hot paths now include **JSDoc annotations** and **TypeScript checking** (without full TypeScript migration).
+
+**Files with @ts-check:**
+- `src/core/exec/dispatcher.mjs` - Tool call dispatcher
+- (More files to be annotated incrementally)
+
+**Benefits:**
+- **IDE autocomplete** - IntelliSense for function parameters
+- **Type errors at edit-time** - Catch bugs before runtime
+- **No build step** - Still pure ESM `.mjs` files
+- **Incremental adoption** - Enable file-by-file
+
+**Example annotation:**
+```javascript
+// @ts-check
+
+/**
+ * @typedef {Object} RequestContext
+ * @property {string} requestId
+ * @property {string} [actor] - User ID
+ * @property {string} [role] - User role (admin|parent|kid|guest)
+ * @property {string} [ip] - Client IP address
+ */
+
+/**
+ * Dispatch tool call with ABAC enforcement
+ * @param {RequestContext} ctx - Request context
+ * @param {object} globalCfg - Global config
+ * @returns {Promise<any>} - Tool result
+ */
+async function dispatchTool(ctx, globalCfg) {
+  // ...
+}
+```
+
+**Adoption strategy:**
+1. Start with hot paths (dispatcher, planner)
+2. Add typedefs for shared types (RequestContext, CapabilityRequest)
+3. Use `@ts-expect-error` for complex legacy code
+4. Gradually expand coverage
+
+---
+
 ## �📝 License
 
 MIT

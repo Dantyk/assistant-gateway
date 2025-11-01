@@ -50,18 +50,26 @@ export function getPoolStats(instanceId) {
  * @param {string} modulePath - Path to adapter module
  * @param {Object} job - Job data to pass to worker
  * @param {number} timeoutMs - Timeout in milliseconds
+ * @param {Object} resourceLimits - Worker resource limits
  * @returns {Promise<Object>} Worker result
  * @private
  */
-function spawnJob(modulePath, job, timeoutMs = 15000) {
+function spawnJob(modulePath, job, timeoutMs = 15000, resourceLimits = null) {
   return new Promise((resolve) => {
     const workerPath = path.resolve(__dirname, '../../workers/adapter-worker.mjs');
     
     let w;
     try {
-      w = new Worker(workerPath, { 
-        workerData: { modulePath, job } 
-      });
+      const workerOptions = { 
+        workerData: { modulePath, job }
+      };
+      
+      // Apply resource limits if provided
+      if (resourceLimits) {
+        workerOptions.resourceLimits = resourceLimits;
+      }
+      
+      w = new Worker(workerPath, workerOptions);
     } catch (err) {
       return resolve({ 
         ok: false, 
@@ -144,6 +152,7 @@ function spawnJob(modulePath, job, timeoutMs = 15000) {
  * @param {Object} job - Job context {ctx: {instanceId, op, args, ...}}
  * @param {Object} opts - Options
  * @param {number} opts.timeoutMs - Timeout in milliseconds (default: 15000)
+ * @param {Object} opts.resourceLimits - Worker resource limits
  * @returns {Promise<Object>} Result: {ok, result} or {ok: false, error}
  */
 export async function runAdapter(instanceId, modulePath, job, opts = {}) {
@@ -157,7 +166,8 @@ export async function runAdapter(instanceId, modulePath, job, opts = {}) {
       
       try {
         const timeoutMs = opts.timeoutMs || 15000;
-        const result = await spawnJob(modulePath, job, timeoutMs);
+        const resourceLimits = opts.resourceLimits || null;
+        const result = await spawnJob(modulePath, job, timeoutMs, resourceLimits);
         resolve(result);
       } catch (err) {
         resolve({

@@ -115,36 +115,49 @@ export class RateLimiter {
 }
 
 /**
- * Express middleware factory for rate limiting
- * @param {RateLimiter} limiter - Rate limiter instance
+ * Express middleware factory for rate limiting with per-role support
+ * @param {RateLimiter} limiter - Default rate limiter instance
  * @param {function} getActorId - Function to extract actor ID from request (req => string)
+ * @param {Object} roleLimiters - Map of role name to RateLimiter (optional)
+ * @param {function} getRole - Function to extract role from request (req => string) (optional)
  * @returns {function} Express middleware
  */
-export function rateLimitMiddleware(limiter, getActorId) {
+export function rateLimitMiddleware(limiter, getActorId, roleLimiters = {}, getRole = null) {
   return (req, res, next) => {
     const actorId = getActorId(req);
+    
+    // Determine which limiter to use based on role
+    let activeLimiter = limiter;
+    let role = null;
+    
+    if (getRole && Object.keys(roleLimiters).length > 0) {
+      role = getRole(req);
+      if (role && roleLimiters[role]) {
+        activeLimiter = roleLimiters[role];
+      }
+    }
     
     if (!actorId) {
       // No actor ID (e.g., unauthenticated) - use IP as fallback
       const ip = req.ip || req.connection.remoteAddress || 'unknown';
-      if (!limiter.tryConsume(ip, 1)) {
+      if (!activeLimiter.tryConsume(ip, 1)) {
         return res.status(429).json({
           ok: false,
           error: 'Rate limit exceeded. Skús to znova o chvíľu.',
           httpStatus: 429,
-          retryAfter: Math.ceil(limiter.refillInterval / 1000) // seconds
+          retryAfter: Math.ceil(activeLimiter.refillInterval / 1000) // seconds
         });
       }
     } else {
       // Authenticated actor
-      if (!limiter.tryConsume(actorId, 1)) {
-        const tokensRemaining = limiter.getTokenCount(actorId);
+      if (!activeLimiter.tryConsume(actorId, 1)) {
+        const tokensRemaining = activeLimiter.getTokenCount(actorId);
         return res.status(429).json({
           ok: false,
-          error: `Rate limit exceeded pre ${actorId}. Počkaj ${Math.ceil(limiter.refillInterval / 1000)}s.`,
+          error: `Rate limit exceeded pre ${actorId}${role ? ` (${role})` : ''}. Počkaj ${Math.ceil(activeLimiter.refillInterval / 1000)}s.`,
           httpStatus: 429,
           tokensRemaining,
-          retryAfter: Math.ceil(limiter.refillInterval / 1000)
+          retryAfter: Math.ceil(activeLimiter.refillInterval / 1000)
         });
       }
     }

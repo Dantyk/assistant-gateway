@@ -4,6 +4,26 @@ instructions_root: "./prompts"
 # See config/tts.yaml for detailed TTS settings
 tts: "config/tts.yaml"
 
+# ABAC (Attribute-Based Access Control) Policies
+# Policies are evaluated in order; first matching policy wins
+# Default-deny: explicit allow required for all operations
+policies:
+  - description: "Default deny everything unless explicitly allowed"
+    deny: true
+    capabilities: ["*"]
+
+  - description: "Admins can manage WiFi from LAN, 08:00–22:00"
+    allow: true
+    roles: ["admin"]
+    capabilities: ["openwrt.wifi.set", "openwrt.wifi.get", "openwrt.system.reboot"]
+    ip_cidr: ["192.168.1.0/24"]
+    time: { from: "08:00", to: "22:00" }
+
+  - description: "Notes read/write for admins and parents"
+    allow: true
+    roles: ["admin", "parent"]
+    capabilities: ["notes.list", "notes.get", "notes.set"]
+
 # Feature flags
 features:
   planner_routing: true  # Enable new capability-based Planner routing (default: true)
@@ -275,6 +295,21 @@ rate_limit:
   capacity: 20           # Max tokens per actor bucket
   refill_rate: 2         # Tokens added per refill interval
   refill_interval: 1000  # Refill interval in milliseconds (1s)
+  
+  # Per-role rate limits (overrides global defaults)
+  roles:
+    admin:   { points: 120, durationSec: 60 }   # Generous for admins
+    parent:  { points: 60,  durationSec: 60 }   # Moderate for parents
+    guest:   { points: 20,  durationSec: 60 }   # Limited for guests
+    kid:     { points: 10,  durationSec: 60 }   # Restricted for kids
+
+# Worker thread resource limits and timeouts
+workers:
+  resourceLimits:
+    maxOldGenerationSizeMb: 128
+    maxYoungGenerationSizeMb: 64
+    stackSizeMb: 4
+  timeoutMs: 15000
 
 # Memory configuration (per-profile rolling memory)
 memory:
