@@ -25,6 +25,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { trace } from '@opentelemetry/api';
 import YAML from 'yaml';
 
 import { expandEnvInObject } from '../loader.mjs';
@@ -35,6 +36,7 @@ import { evalPolicies } from '../policy/abac.mjs';
 import { runAdapter, configurePool } from './worker-runner.mjs';
 import { Errors } from '../errors/app-error.mjs';
 import { getCapability, listCapabilities } from '../plugins/registry.mjs';
+import { getKey, canCall, onSuccess, onFailure } from '../resilience/circuit.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -296,6 +298,18 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
  * @returns {Promise<any>} Result object
  */
 export async function dispatchToolCall(args, globalCfg) {
+  const span = trace.getTracer('agw').startSpan('dispatch');
+  try {
+    return await _dispatchToolCall(args, globalCfg);
+  } finally { span.end(); }
+}
+
+/**
+ * @param {any} args
+ * @param {any} globalCfg
+ * @returns {Promise<any>}
+ */
+async function _dispatchToolCall(args, globalCfg) {
   const { plugin, instance, op, args: opArgs, actor, role, ip, capability, correlationId, _internal } = args || {};
   
   if (!plugin || !instance || !op) {
@@ -353,6 +367,14 @@ export async function dispatchToolCall(args, globalCfg) {
     throw Errors.OperationNotAllowed(op, instance, allowed);
   }
 
+  // Circuit breaker check (skip for internal calls)
+  if (!_internal) {
+    const circuitKey = getKey(instance, op);
+    if (!canCall(circuitKey)) {
+      throw Errors.TemporaryUnavailable(instance, op, 'circuit_open');
+    }
+  }
+
   // Build adapter context
   const ctx = {
     instanceId: reg.id,
@@ -366,6 +388,9 @@ export async function dispatchToolCall(args, globalCfg) {
 
   // Determine if adapter should run in worker thread
   const useWorker = (reg.type === 'openwrt' || reg.type === 'kidsweb') || reg.config.worker?.enabled;
+
+  const circuitKey = getKey(instance, op);
+  const breakerCfg = globalCfg.workers?.breaker || {};
 
   try {
     let out;
@@ -415,9 +440,20 @@ export async function dispatchToolCall(args, globalCfg) {
       out = await reg.adapter.handle(ctx);
     }
     
+    // Circuit breaker: record success
+    if (!_internal) {
+      onSuccess(circuitKey);
+    }
+    
     return out;
   } catch (e) {
     const error = /** @type {any} */ (e);
+    
+    // Circuit breaker: record failure
+    if (!_internal) {
+      onFailure(circuitKey, breakerCfg);
+    }
+    
     // Re-throw AppError as-is
     if (error.name === 'AppError') {
       throw error;

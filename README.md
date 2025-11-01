@@ -75,6 +75,22 @@ OPENWRT_HOST=192.168.1.233
 PORT=7777
 ```
 
+### Tracing (OpenTelemetry)
+
+Enable distributed tracing to monitor request flows:
+
+```ini
+# OpenTelemetry (optional)
+OTEL_ENABLED=true
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://tempo:4318/v1/traces
+```
+
+Spans created:
+- `dispatch` - Tool call dispatch
+- `plan` - Route planning
+- `worker.submit` - Worker submission
+- `worker.op` - Adapter operation in worker
+
 ---
 
 ## 📁 Project Structure
@@ -106,6 +122,23 @@ public/                        # PWA client
 ```
 
 **📄 Full structure:** [`PROJECT_STRUCTURE.md`](./PROJECT_STRUCTURE.md)
+
+---
+
+## 🛡️ Resilience
+
+### Circuit Breaker
+
+Automatic failure protection with exponential backoff:
+
+```yaml
+workers:
+  breaker:
+    threshold: 5        # failures before circuit opens
+    baseOpenMs: 5000    # initial open duration (exponential backoff)
+```
+
+Circuit opens after `threshold` consecutive failures. Open duration doubles with each additional failure (capped at 32x base).
 
 ---
 

@@ -310,6 +310,10 @@ rate_limit:
 
 # Worker thread resource limits and timeouts
 workers:
+  breaker:
+    threshold: 5        # failures before circuit opens
+    baseOpenMs: 5000    # initial open duration (exponential backoff)
+  
   resourceLimits:
     maxOldGenerationSizeMb: 128
     maxYoungGenerationSizeMb: 64

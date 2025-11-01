@@ -1,4 +1,12 @@
 // src/server.mjs
+
+// OpenTelemetry initialization (before any other imports)
+if (process.env.OTEL_ENABLED === 'true') {
+  const { otel } = await import('./otel/init.mjs');
+  await otel.start();
+  process.on('SIGTERM', () => otel.shutdown().catch(()=>{}));
+}
+
 import 'dotenv/config';
 import fs from 'node:fs';
 import express from 'express';

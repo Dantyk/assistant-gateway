@@ -4,6 +4,7 @@
  */
 
 import { Worker } from 'node:worker_threads';
+import { trace } from '@opentelemetry/api';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -55,6 +56,10 @@ export function getPoolStats(instanceId) {
  * @private
  */
 function spawnJob(modulePath, job, timeoutMs = 15000, resourceLimits = null) {
+  const span = trace.getTracer('agw').startSpan('worker.submit');
+  span.setAttribute('module', modulePath);
+  span.setAttribute('timeout', timeoutMs);
+
   return new Promise((resolve) => {
     const workerPath = path.resolve(__dirname, '../../workers/adapter-worker.mjs');
     
@@ -106,6 +111,7 @@ function spawnJob(modulePath, job, timeoutMs = 15000, resourceLimits = null) {
       settled = true;
       
       clearTimeout(timeout);
+      span.end();
       resolve(msg);
     });
     
@@ -115,6 +121,7 @@ function spawnJob(modulePath, job, timeoutMs = 15000, resourceLimits = null) {
       settled = true;
       
       clearTimeout(timeout);
+      span.end();
       resolve({ 
         ok: false, 
         error: { 
@@ -131,6 +138,7 @@ function spawnJob(modulePath, job, timeoutMs = 15000, resourceLimits = null) {
       settled = true;
       
       clearTimeout(timeout);
+      span.end();
       
       if (code !== 0) {
         resolve({ 

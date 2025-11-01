@@ -4,10 +4,14 @@
  */
 
 import { parentPort, workerData } from 'node:worker_threads';
+import { trace } from '@opentelemetry/api';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 async function main() {
+  const span = trace.getTracer('agw').startSpan('worker.op');
+  span.setAttribute('worker', 'adapter');
+
   try {
     const { modulePath, job } = workerData;
     
@@ -29,6 +33,7 @@ async function main() {
     
     // Execute adapter with job context
     const result = await adapter.handle(job.ctx);
+    span.end();
     
     // Send success result back to main thread
     parentPort.postMessage({ 
@@ -38,6 +43,7 @@ async function main() {
     
   } catch (err) {
     // Send error back to main thread
+    span.end();
     parentPort.postMessage({ 
       ok: false, 
       error: {

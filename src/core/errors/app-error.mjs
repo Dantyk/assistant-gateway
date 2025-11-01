@@ -245,6 +245,18 @@ export const Errors = {
     });
   },
   
+  /**
+   * Temporarily unavailable (circuit breaker, rate limit, etc.)
+   */
+  TemporaryUnavailable(instance, op, reason = 'temporarily_unavailable', details = {}) {
+    return new AppError('ERR_TEMPORARY_UNAVAILABLE', `${instance}.${op} temporarily unavailable: ${reason}`, {
+      category: 'network',
+      httpStatus: 503,
+      retryable: true,
+      details: { instance, op, reason, ...details },
+    });
+  },
+  
   // ─── External API ───────────────────────────────────────────────────────────
   
   /**

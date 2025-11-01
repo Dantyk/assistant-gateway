@@ -1,6 +1,7 @@
 // src/core/router/planner.mjs
 // Capability-based routing planner: Intent → Capability → ACL → Profile Stack → Scoring → Selection
 
+import { trace } from '@opentelemetry/api';
 import { embeddingService } from '../embedding/embedding-service.mjs';
 import { redactUserInput } from '../telemetry/redact.mjs';
 import { logger } from '../telemetry/logger.mjs';
@@ -107,6 +108,13 @@ function getAdapterLabel(adapterId, cfg) {
  * @returns {Promise<PlanResult>}
  */
 async function plan({ text, intent, user, context }) {
+  const span = trace.getTracer('agw').startSpan('plan');
+  try {
+    return await _plan({ text, intent, user, context });
+  } finally { span.end(); }
+}
+
+async function _plan({ text, intent, user, context }) {
   const cfg = context.cfg || {};
   const role = context.role || 'guest';
   const startTime = Date.now();
