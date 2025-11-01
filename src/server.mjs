@@ -312,6 +312,8 @@ function buildCallToolDef() {
 // Execute with profile stack (capability-based routing)
 // ───────────────────────────────────────────────────────────────────────────────
 async function runWithProfiles({ userInput, instances, profileStack, actor, role, ip }) {
+  console.log(`[runWithProfiles] 🔍 DEBUG Received params - actor: "${actor}", role: "${role}", ip: "${ip}"`);
+  
   logger.debug('Running with profiles', {
     hasProfileStack: !!profileStack,
     primaryProfile: profileStack?.primary?.id,
@@ -694,6 +696,8 @@ async function orchestrate(userInput, req) {
           primaryProfile: profileStack?.primary?.id,
           actor
         });
+        
+        console.log(`[orchestrate] 🔍 DEBUG Before runWithProfiles - actor: "${actor}", role: "${role}", ip: "${req.ip}"`);
         
         const reply = await runWithProfiles({ 
           userInput, 
