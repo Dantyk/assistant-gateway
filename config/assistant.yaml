@@ -6,23 +6,23 @@ tts: "config/tts.yaml"
 
 # ABAC (Attribute-Based Access Control) Policies
 # Policies are evaluated in order; first matching policy wins
-# Default-deny: explicit allow required for all operations
+# IMPORTANT: Allow rules must come BEFORE deny rules
 policies:
-  - description: "Default deny everything unless explicitly allowed"
-    deny: true
-    capabilities: ["*"]
+  - description: "Notes read/write for admins and parents"
+    allow: true
+    roles: ["admin", "parent"]
+    capabilities: ["notes.*", "note.*", "notes_list", "notes_search", "notes_semantic_search", "note_get", "note_set", "note_delete"]
 
   - description: "Admins can manage WiFi from LAN, 08:00–22:00"
     allow: true
     roles: ["admin"]
-    capabilities: ["openwrt.wifi.set", "openwrt.wifi.get", "openwrt.system.reboot"]
+    capabilities: ["openwrt.*", "wifi.*", "dhcp.*", "firewall.*", "devices.*", "device.*", "quota.*", "kids.*"]
     ip_cidr: ["192.168.1.0/24"]
     time: { from: "08:00", to: "22:00" }
 
-  - description: "Notes read/write for admins and parents"
-    allow: true
-    roles: ["admin", "parent"]
-    capabilities: ["notes.list", "notes.get", "notes.set"]
+  - description: "Default deny everything unless explicitly allowed"
+    deny: true
+    capabilities: ["*"]
 
 # Feature flags
 features:
