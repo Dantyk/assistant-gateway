@@ -312,8 +312,6 @@ function buildCallToolDef() {
 // Execute with profile stack (capability-based routing)
 // ───────────────────────────────────────────────────────────────────────────────
 async function runWithProfiles({ userInput, instances, profileStack, actor, role, ip }) {
-  console.log(`[runWithProfiles] 🔍 DEBUG Received params - actor: "${actor}", role: "${role}", ip: "${ip}"`);
-  
   logger.debug('Running with profiles', {
     hasProfileStack: !!profileStack,
     primaryProfile: profileStack?.primary?.id,
@@ -416,8 +414,6 @@ async function runWithProfiles({ userInput, instances, profileStack, actor, role
         role: role,
         ip: ip
       };
-      
-      console.log(`[server] 🔍 DEBUG dispatchToolCall args:`, JSON.stringify({ actor: argsWithContext.actor, role: argsWithContext.role, ip: argsWithContext.ip, _internal: argsWithContext._internal }, null, 2));
       
       const out = await dispatchToolCall(argsWithContext, cfg);
       
@@ -697,8 +693,6 @@ async function orchestrate(userInput, req) {
           actor
         });
         
-        console.log(`[orchestrate] 🔍 DEBUG Before runWithProfiles - actor: "${actor}", role: "${role}", ip: "${req.ip}"`);
-        
         const reply = await runWithProfiles({ 
           userInput, 
           instances, 
@@ -766,7 +760,9 @@ async function orchestrate(userInput, req) {
             userInput, 
             instances, 
             profileStack,
-            actor
+            actor,
+            role,
+            ip: req.ip
           });
           
           logger.info('Disambiguation auto-selected', { 
