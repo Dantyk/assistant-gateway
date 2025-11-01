@@ -1072,13 +1072,16 @@ app.get('/healthz', (req, res) => {
     const notesReg = global.REGISTRY?.['global_notes'];
     if (notesReg?.adapter?.vectorDb) {
       health.vector_db = vectorHealthCheck(notesReg.adapter.vectorDb);
+    } else {
+      health.vector_db = { ok: false, error: 'Notes plugin not initialized or no vectorDb' };
     }
   } catch (err) {
     health.vector_db = { ok: false, error: String(err.message || err) };
   }
   
-  // Overall health is OK only if all subsystems are OK
-  health.ok = health.vector_db.ok;
+  // Overall health is OK if server is running (vector DB is optional subsystem)
+  // Only return 503 if critical failure (none currently)
+  health.ok = true;
   
   const status = health.ok ? 200 : 503;
   
