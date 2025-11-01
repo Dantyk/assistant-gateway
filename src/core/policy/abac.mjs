@@ -167,18 +167,27 @@ function checkPolicyConditions(policy, ctx) {
  * Supports:
  * - Exact: "lights.set"
  * - Wildcard all: "*"
- * - Prefix: "lights.*" (matches lights.get, lights.set)
+ * - Prefix with dot: "lights.*" (matches lights.get, lights.set)
+ * - Prefix without dot: "net_*" (matches net_list, net_block, etc.)
  * - Suffix: "*.set" (matches lights.set, wifi.set)
  */
 function matchCapabilityPattern(capabilityId, pattern) {
   if (pattern === '*') return true;
   if (pattern === capabilityId) return true;
   
+  // Prefix with dot: "lights.*"
   if (pattern.endsWith('.*')) {
     const prefix = pattern.slice(0, -2);
     return capabilityId.startsWith(prefix + '.');
   }
   
+  // Prefix without dot: "net_*"
+  if (pattern.endsWith('*') && !pattern.endsWith('.*')) {
+    const prefix = pattern.slice(0, -1);
+    return capabilityId.startsWith(prefix);
+  }
+  
+  // Suffix: "*.set"
   if (pattern.startsWith('*.')) {
     const suffix = pattern.slice(2);
     return capabilityId.endsWith('.' + suffix);
