@@ -108,11 +108,7 @@
           },
           "allow": { "type": "boolean", "description": "Allow matching requests (mutually exclusive with deny)" },
           "deny": { "type": "boolean", "description": "Deny matching requests (mutually exclusive with allow)" }
-        },
-        "oneOf": [
-          { "required": ["allow"] },
-          { "required": ["deny"] }
-        ]
+        }
       }
     },
     "workers": {
