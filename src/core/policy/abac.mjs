@@ -28,31 +28,49 @@ export function evalPolicies(policies = [], ctx) {
   
   for (let i = 0; i < policies.length; i++) {
     const p = policies[i];
-    const result = evalSinglePolicy(p, ctx);
+    const conditionsMatch = checkPolicyConditions(p, ctx);
     
-    if (!result.ok) {
+    // If conditions don't match, skip to next policy
+    if (!conditionsMatch.match) {
+      continue;
+    }
+    
+    // Conditions match - check allow/deny
+    if (p.allow) {
+      // Policy explicitly allows - grant access
+      return { ok: true };
+    }
+    
+    if (p.deny) {
+      // Policy explicitly denies - reject access
       return { 
         ok: false, 
-        reason: result.reason,
+        reason: conditionsMatch.reason || 'policy_denied',
         policy: i,
-        details: result.details
+        details: conditionsMatch.details || { policy: p.description }
       };
     }
   }
   
-  return { ok: true };
+  // No matching policy - default deny
+  return { 
+    ok: false, 
+    reason: 'no_matching_policy',
+    details: { message: 'No policy matched the request' }
+  };
 }
 
 /**
- * Evaluate single policy against context
+ * Check if all policy conditions match the context
+ * Returns {match: true} if all conditions pass, {match: false, reason, details} otherwise
  * @private
  */
-function evalSinglePolicy(policy, ctx) {
+function checkPolicyConditions(policy, ctx) {
   // 1) Role check
   if (policy.roles && policy.roles.length > 0) {
     if (!policy.roles.includes(ctx.role)) {
       return { 
-        ok: false, 
+        match: false, 
         reason: 'role_denied',
         details: { required: policy.roles, actual: ctx.role }
       };
@@ -63,7 +81,7 @@ function evalSinglePolicy(policy, ctx) {
   if (policy.actors && policy.actors.length > 0) {
     if (!policy.actors.includes(ctx.actor)) {
       return { 
-        ok: false, 
+        match: false, 
         reason: 'actor_denied',
         details: { allowed: policy.actors, actual: ctx.actor }
       };
@@ -74,7 +92,7 @@ function evalSinglePolicy(policy, ctx) {
   if (policy.instances && policy.instances.length > 0) {
     if (!policy.instances.includes(ctx.instanceId)) {
       return { 
-        ok: false, 
+        match: false, 
         reason: 'instance_denied',
         details: { allowed: policy.instances, actual: ctx.instanceId }
       };
@@ -89,7 +107,7 @@ function evalSinglePolicy(policy, ctx) {
     
     if (!capMatch) {
       return { 
-        ok: false, 
+        match: false, 
         reason: 'capability_denied',
         details: { allowed: policy.capabilities, actual: ctx.capability }
       };
@@ -108,7 +126,7 @@ function evalSinglePolicy(policy, ctx) {
       
       if (!ipMatch) {
         return { 
-          ok: false, 
+          match: false, 
           reason: 'ip_denied',
           details: { allowed: policy.ip_cidr, actual: ctx.ip }
         };
@@ -116,7 +134,7 @@ function evalSinglePolicy(policy, ctx) {
     } catch (err) {
       console.error('[abac] IP parsing failed:', err.message, ctx.ip);
       return { 
-        ok: false, 
+        match: false, 
         reason: 'ip_invalid',
         details: { error: err.message, ip: ctx.ip }
       };
@@ -130,7 +148,7 @@ function evalSinglePolicy(policy, ctx) {
     
     if (!timeOk) {
       return { 
-        ok: false, 
+        match: false, 
         reason: 'time_denied',
         details: { 
           window: policy.time, 
@@ -140,7 +158,8 @@ function evalSinglePolicy(policy, ctx) {
     }
   }
   
-  return { ok: true };
+  // All conditions passed
+  return { match: true };
 }
 
 /**
