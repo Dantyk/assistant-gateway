@@ -366,7 +366,9 @@ export async function countEvents({ actor, profileId, overlayId, cfg, notesInsta
     args: {
       prefix,
       limit: 10000 // Large limit to count all
-    },`n    _internal: true`n  }, cfg);
+    },
+    _internal: true
+  }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to count events: ${result.error}`);
@@ -405,7 +407,9 @@ export async function pruneKeepLast({ actor, profileId, overlayId, keep, cfg, no
       prefix,
       limit: 10000,
       order: 'asc'
-    },`n    _internal: true`n  }, cfg);
+    },
+    _internal: true
+  }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to list events for pruning: ${result.error}`);
@@ -421,11 +425,13 @@ export async function pruneKeepLast({ actor, profileId, overlayId, keep, cfg, no
         plugin: 'notes',
         instance: notesInstanceId,
         op: 'note_delete',
-        args: { key: event.key },`n    _internal: true`n  }, cfg);
+        args: { key: event.key },
+        _internal: true
+      }, cfg);
       
       if (delResult.ok) deleted++;
     } catch (error) {
-      console.warn(`[memory-store] Failed to delete ${event.key}:`, error.message);
+      console.warn(`[memory] Failed to delete event ${event.key}:`, error.message);
     }
   }
   
@@ -462,7 +468,9 @@ export async function clearEvents({ actor, profileId, overlayId, cfg, notesInsta
     args: {
       prefix,
       limit: 10000
-    },`n    _internal: true`n  }, cfg);
+    },
+    _internal: true
+  }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to list events for clearing: ${result.error}`);
@@ -477,7 +485,9 @@ export async function clearEvents({ actor, profileId, overlayId, cfg, notesInsta
         plugin: 'notes',
         instance: notesInstanceId,
         op: 'note_delete',
-        args: { key: event.key },`n    _internal: true`n  }, cfg);
+        args: { key: event.key },
+        _internal: true
+      }, cfg);
       
       if (delResult.ok) deleted++;
     } catch (error) {
