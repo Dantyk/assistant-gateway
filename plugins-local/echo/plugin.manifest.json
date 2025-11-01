@@ -1,0 +1,57 @@
+{
+  "$schema": "../../config/schema/plugin.manifest.schema.json",
+  "name": "echo",
+  "version": "1.0.0",
+  "apiVersion": "^1.0",
+  "capabilities": [
+    {
+      "name": "echo.say",
+      "description": "Echo back the provided text",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to echo back"
+          }
+        },
+        "required": ["text"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    {
+      "name": "echo.reverse",
+      "description": "Reverse the provided text",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to reverse"
+          }
+        },
+        "required": ["text"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reversed": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "riskLevel": "low"
+}

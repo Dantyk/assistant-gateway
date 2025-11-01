@@ -18,31 +18,6 @@ auth:
   users_config: "./config/users.yaml"  # External user/role configuration file
 
 # ============================================================================
-# REMOVED: Legacy domain-based policies (migrated to acl.roles below)
-# ============================================================================
-# Old structure (DEPRECATED):
-#   policies:
-#     domains:
-#       my-smarthome:
-#         allow_roles: ["admin","parent"]
-#     instances:
-#       oh_home:
-#         allow_roles: ["admin","parent"]
-#
-# New structure: See acl.roles section below for capability-based ACL
-
-# ============================================================================
-# REMOVED: Legacy domain-based routing (migrated to profiles below)
-# ============================================================================
-# Old structure (DEPRECATED):
-#   domains:
-#     - name: "my-smarthome"
-#       signals: {...}
-#       instances: ["oh_home"]
-#
-# New structure: See profiles and adapters sections below
-
-# ============================================================================
 # NEW: Capability-based routing architecture
 # ============================================================================
 

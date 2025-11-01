@@ -12,6 +12,8 @@ import OpenAI from 'openai';
 import { loadConfig } from './core/loader.mjs';
 import { validateAssistantConfig } from './core/config/validator.mjs';
 import { loadUsersConfig } from './core/auth/load-users-config.mjs';
+import { loadAllPlugins } from './core/plugins/loader.mjs';
+import { setRegistry } from './core/plugins/registry.mjs';
 import { initDispatcher, dispatchToolCall, dispatchViaPlan } from './core/exec/dispatcher.mjs';
 import { buildPromptFromProfileStack, getPromptForPlan, buildProfileMemoryFragment } from './core/prompt/prompt-builder.mjs';
 import { plan, getAdapterLabel } from './core/router/planner.mjs';
@@ -68,6 +70,12 @@ if (!cfgOk) {
   process.exit(1);
 }
 console.log('✅ Configuration validated');
+
+// Load and register plugins (fail-fast on plugin errors)
+console.log('🔌 Loading plugins...');
+const pluginRegistry = await loadAllPlugins();
+setRegistry(pluginRegistry);
+console.log('✅ Plugin registry initialized');
 
 // Load external users configuration
 if (cfg.auth?.users_config) {

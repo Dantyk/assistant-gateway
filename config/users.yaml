@@ -6,14 +6,11 @@
 ip_to_user_map:
   "127.0.0.1": "lubo"          # Localhost (admin access)
   "192.168.1.74": "lubo"       # Ľubo's desktop
-  "192.168.1.100": "daniel"    # Daniel's laptop
-  "192.168.1.101": "mama"      # Mama's tablet
+  "192.168.1.233": "david"    # David's laptop
 
 # CIDR-based user mapping (for dynamic IPs)
 ip_cidr_to_user:
-  - cidr: "192.168.1.10/32"
-    user: "danka"
-  - cidr: "192.168.1.200/29"   # Range 192.168.1.200-207
+  - cidr: "192.168.40.80/28"   # Range 192.168.40.80-95
     user: "guest"
 
 # Role definitions
@@ -39,7 +36,6 @@ roles:
 # User list assignments
 admins_list:
   - "lubo"
-  - "mama"
 
 guest_cidr:
   - "192.168.1.200/29"
@@ -51,22 +47,22 @@ users:
     default_role: "admin"
     preferred_language: "sk"
   
-  - id: "daniel"
-    name: "Daniel"
+  - id: "david"
+    name: "David"
+    default_role: "kid"
+    preferred_language: "sk"
+  
+  - id: "katka"
+    name: "Katka"
     default_role: "parent"
     preferred_language: "sk"
   
-  - id: "mama"
-    name: "Mama"
-    default_role: "admin"
-    preferred_language: "sk"
-  
-  - id: "danka"
-    name: "Danka"
+  - id: "malakatka"
+    name: "Malá Katka"
     default_role: "kid"
     preferred_language: "sk"
   
   - id: "guest"
     name: "Guest"
     default_role: "guest"
-    preferred_language: "en"
+    preferred_language: "sk"

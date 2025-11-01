@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://example.com/schema/plugin.manifest.schema.json",
+  "title": "Plugin Manifest",
+  "description": "Schema for assistant-gateway plugin manifest",
+  "type": "object",
+  "required": ["name", "version", "apiVersion", "capabilities", "riskLevel"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]+$",
+      "description": "Plugin name (lowercase, alphanumeric, dash, underscore)"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Plugin version (semver)"
+    },
+    "apiVersion": {
+      "type": "string",
+      "pattern": "^[~^]?\\d+\\.\\d+(\\.\\d+)?$",
+      "description": "Gateway API version compatibility (semver range, e.g., ^1.0, ~1.2.0)"
+    },
+    "description": {
+      "type": "string",
+      "description": "Human-readable plugin description"
+    },
+    "author": {
+      "type": "string",
+      "description": "Plugin author"
+    },
+    "capabilities": {
+      "type": "array",
+      "description": "List of capabilities provided by this plugin",
+      "items": {
+        "type": "object",
+        "required": ["name", "description"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]+\\.[a-z0-9_-]+$",
+            "description": "Capability name (format: plugin.operation, e.g., echo.say)"
+          },
+          "description": {
+            "type": "string",
+            "description": "Human-readable capability description"
+          },
+          "inputSchema": {
+            "type": "object",
+            "description": "JSON Schema for input validation"
+          },
+          "outputSchema": {
+            "type": "object",
+            "description": "JSON Schema for output validation"
+          }
+        }
+      }
+    },
+    "riskLevel": {
+      "type": "string",
+      "enum": ["low", "medium", "high"],
+      "description": "Security risk level (low: read-only, medium: state changes, high: system access)"
+    }
+  }
+}

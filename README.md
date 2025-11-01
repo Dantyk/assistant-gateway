@@ -529,6 +529,206 @@ curl -X POST http://localhost:7777/api/command \
 
 ---
 
+## � Writing Plugins
+
+Assistant Gateway supports **pluggable architecture** for extending functionality. Plugins are discovered automatically from three sources:
+
+**Plugin locations (precedence order):**
+1. **Builtin** - `src/plugins/*/` (core plugins: notes, openhab, openwrt)
+2. **Local** - `plugins-local/*/` (project-specific plugins)
+3. **NPM** - `node_modules/agw-plugin-*/` (npm packages)
+
+### Plugin Manifest
+
+Each plugin requires `plugin.manifest.json` in its root:
+
+```json
+{
+  "$schema": "../../config/schema/plugin.manifest.schema.json",
+  "name": "echo",
+  "version": "1.0.0",
+  "apiVersion": "^1.0",
+  "capabilities": [
+    {
+      "name": "echo.say",
+      "description": "Echo back the provided text",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {"type": "string"}
+        },
+        "required": ["text"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {"type": "string"},
+          "timestamp": {"type": "string", "format": "date-time"}
+        }
+      }
+    }
+  ],
+  "riskLevel": "low"
+}
+```
+
+**Manifest fields:**
+- `name` - Plugin identifier (lowercase, alphanumeric, dash, underscore)
+- `version` - Semver version (e.g., `1.0.0`)
+- `apiVersion` - Gateway API compatibility (use `^1.0` for current version)
+- `capabilities` - Array of operations with JSON Schema validation
+- `riskLevel` - Security classification:
+  - `low` - Read-only operations (queries, searches)
+  - `medium` - State changes (toggle lights, add notes)
+  - `high` - System access (SSH commands, file operations)
+
+### Plugin Code (`index.mjs`)
+
+Export a `createAdapter()` factory function:
+
+```javascript
+// plugins-local/echo/index.mjs
+export function createAdapter() {
+  return {
+    async init(instanceId, config) {
+      // Optional: Initialize plugin state
+      console.log(`[echo] Initialized for: ${instanceId}`);
+    },
+    
+    ops: {
+      say({ text }) {
+        return {
+          text,
+          timestamp: new Date().toISOString()
+        };
+      }
+    }
+  };
+}
+```
+
+**Capability naming:** `plugin.operation` (e.g., `echo.say`, `notes.search`)
+
+### API Version Compatibility
+
+Plugins declare API version using semver ranges:
+- `^1.0` - Compatible with 1.x.x (recommended)
+- `~1.2.0` - Compatible with 1.2.x
+- `1.0.0` - Exact version match
+
+**Gateway version:** `1.0.0` (constant: `GATEWAY_PLUGIN_API`)
+
+**Startup behavior:**
+- Manifest validation errors → fail-fast
+- API version mismatch → fail-fast
+- Capability name collisions → fail-fast
+
+### Example: Echo Plugin
+
+See `plugins-local/echo/` for a minimal working example demonstrating:
+- Manifest structure
+- `createAdapter()` pattern
+- Multiple capabilities
+- Input/output schemas
+
+**Test the example:**
+```bash
+npm start
+# Server loads echo plugin automatically
+
+curl -X POST http://localhost:7777/api/tool \
+  -H "Content-Type: application/json" \
+  -d '{
+    "plugin": "echo",
+    "instance": "echo_test",
+    "op": "say",
+    "args": {"text": "Hello from echo plugin!"}
+  }'
+```
+
+---
+
+## 📝 Registering Instances
+
+Instances connect plugins to concrete configurations.
+
+### Instance Config (`config/instances/<name>.yaml`)
+
+```yaml
+# config/instances/echo_test.yaml
+driver: echo              # Plugin name
+description: "Echo test instance"
+
+ops:
+  get:
+    say: true            # Enable echo.say operation
+    reverse: true        # Enable echo.reverse operation
+```
+
+### Register in Main Config (`config/assistant.yaml`)
+
+```yaml
+instances:
+  echo_test:
+    driver: echo
+    config: ./instances/echo_test.yaml
+  
+  global_notes:
+    driver: notes
+    config: ./instances/global_notes.yaml
+```
+
+**Driver resolution:**
+- `driver` field specifies which plugin to use
+- Plugin must be loaded successfully at startup
+- Operations enabled via `ops.get` / `ops.set` whitelists
+
+---
+
+## 🔒 Security Model
+
+### Default-Deny Capability Check
+
+**Before ABAC policy evaluation**, dispatcher validates capability existence:
+
+```javascript
+// Unknown capability → 400 Bad Request
+if (!getCapability(request.capability)) {
+  throw Errors.UnknownCapability(
+    `Unknown capability: "${request.capability}". ` +
+    `Available: ${listCapabilities().join(', ')}`
+  );
+}
+```
+
+**Flow:**
+1. Request arrives → Extract capability name
+2. **Capability check** → Fail if unknown (default-deny)
+3. ABAC policy evaluation → Role/IP/time restrictions
+4. Operation whitelist → Instance-level permissions
+5. Execute → Call plugin adapter
+
+### Risk Levels
+
+Plugins declare risk level for security auditing:
+- **Low** - Read-only, no side effects (searches, queries)
+- **Medium** - State changes, reversible (toggle lights, add note)
+- **High** - System access, irreversible (SSH, file delete)
+
+**Recommended ABAC policies:**
+- `guest` role → only `riskLevel: low` plugins
+- `kid` role → `low` + `medium` with IP restrictions
+- `admin` role → all risk levels
+
+### Plugin Isolation
+
+- Plugins run in main thread (no worker isolation yet)
+- Instance configs isolated via `config/instances/*.yaml`
+- Secrets isolated via `secrets/instances/*/`
+- Each plugin sees only its own instance config
+
+---
+
 ## �📝 License
 
 MIT

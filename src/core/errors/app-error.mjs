@@ -194,6 +194,18 @@ export const Errors = {
     });
   },
   
+  /**
+   * Unknown capability
+   */
+  UnknownCapability(message, details = {}) {
+    return new AppError('ERR_UNKNOWN_CAPABILITY', message, {
+      category: 'validation',
+      httpStatus: 400,
+      retryable: false,
+      details,
+    });
+  },
+  
   // ─── Timeout & Network ──────────────────────────────────────────────────────
   
   /**

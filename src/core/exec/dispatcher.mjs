@@ -10,6 +10,7 @@ import { ensureAdapter } from '../contracts/adapter.mjs';
 import { evalPolicies } from '../policy/abac.mjs';
 import { runAdapter, configurePool } from './worker-runner.mjs';
 import { Errors } from '../errors/app-error.mjs';
+import { getCapability, listCapabilities } from '../plugins/registry.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -259,6 +260,18 @@ export async function dispatchToolCall(args, globalCfg) {
   
   if (reg.type !== plugin) {
     throw Errors.BadRequest(`Plugin mismatch: expected ${reg.type}, got ${plugin}`);
+  }
+
+  // Plugin capability check (default-deny: unknown capabilities rejected before ABAC)
+  if (capability) {
+    const capabilityDef = getCapability(capability);
+    if (!capabilityDef) {
+      const available = listCapabilities();
+      throw Errors.UnknownCapability(
+        `Unknown capability: "${capability}". Available capabilities: ${available.join(', ')}`
+      );
+    }
+    console.log(`[dispatcher] Capability "${capability}" provided by plugin ${capabilityDef.plugin}@${capabilityDef.version}`);
   }
 
   // ABAC Policy enforcement (if configured)
