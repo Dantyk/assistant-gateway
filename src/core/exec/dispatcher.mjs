@@ -40,6 +40,7 @@ import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
 import * as notes from '../../plugins/notes/notes-adapter.mjs';
 
+/** @type {Record<string, any>} */
 const ADAPTERS = {
   openhab,
   openwrt,
@@ -47,10 +48,16 @@ const ADAPTERS = {
   notes,
 };
 
+/** @type {Record<string, {id: string, type: string, path: string, config: any, adapter: any}>} */
 const REGISTRY = {
   // instanceId -> { id, type, path, config, adapter }
 };
 
+/**
+ * Read instance configuration from YAML file
+ * @param {string} instanceId - Instance identifier
+ * @returns {any} Parsed and expanded configuration
+ */
 function readInstanceConfig(instanceId) {
   // NEW: Configs are now in config/instances/{instanceId}.yaml
   const cfgFile = path.resolve(process.cwd(), `config/instances/${instanceId}.yaml`);
@@ -60,6 +67,12 @@ function readInstanceConfig(instanceId) {
   return expandEnvInObject(cfg); // Expand ENV variables
 }
 
+/**
+ * Initialize dispatcher and load all adapters
+ * @param {any} globalCfg - Global configuration object
+ * @param {{onlyInstances?: string[]}} [opts] - Optional filters
+ * @returns {Promise<void>}
+ */
 export async function initDispatcher(globalCfg, opts = {}) {
   const only = opts.onlyInstances ? new Set([...opts.onlyInstances]) : null;
   
@@ -80,7 +93,8 @@ export async function initDispatcher(globalCfg, opts = {}) {
     try {
       ensureAdapter(adapter, driverName);
     } catch (err) {
-      console.error(`[dispatcher] Adapter validation failed for ${driverName}:`, err.message);
+      const error = /** @type {Error} */ (err);
+      console.error(`[dispatcher] Adapter validation failed for ${driverName}:`, error.message);
       continue;
     }
     
@@ -88,7 +102,8 @@ export async function initDispatcher(globalCfg, opts = {}) {
     try {
       await adapter.init(p.id, instCfg);
     } catch (err) {
-      console.error(`[dispatcher] Adapter init failed for ${p.id}:`, err.message);
+      const error = /** @type {Error} */ (err);
+      console.error(`[dispatcher] Adapter init failed for ${p.id}:`, error.message);
     }
 
     // NEW: Data/secrets paths now in data/instances and secrets/instances
@@ -103,9 +118,15 @@ export async function initDispatcher(globalCfg, opts = {}) {
   }
   
   // Expose REGISTRY on global for access from other modules
-  global.REGISTRY = REGISTRY;
+  (/** @type {any} */ (global)).REGISTRY = REGISTRY;
 }
 
+/**
+ * Check if operation is allowed by instance config
+ * @param {any} instanceCfg - Instance configuration
+ * @param {string} op - Operation name
+ * @returns {boolean}
+ */
 function assertOpAllowed(instanceCfg, op) {
   const ops = instanceCfg?.ops || {};
   const allowed = new Set([
@@ -129,16 +150,16 @@ function assertOpAllowed(instanceCfg, op) {
  * @returns {Promise<object>} Execution result or error
  */
 export async function dispatchViaPlan({ text, user, role, globalCfg }) {
-  const planResult = await plan({ 
+  const planResult = /** @type {any} */ (await plan({ 
     text, 
     user, 
     context: { cfg: globalCfg, role } 
-  });
+  }));
 
   switch (planResult.action) {
     case 'execute': {
       // Extract from candidate (not from top-level planResult)
-      const candidate = planResult.selectedCandidate || planResult;
+      const candidate = /** @type {any} */ (planResult.selectedCandidate || planResult);
       const plugin = candidate.pluginType || planResult.plugin;
       const instance = candidate.adapterId || planResult.selectedAdapterId;
       const op = candidate.capability?.operation || planResult.operation;
@@ -152,7 +173,8 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
       }
       
       // Confirmation gate: check if this capability requires explicit confirmation
-      const confirmationCfg = globalCfg.planner?.confirmation;
+      const globalConfig = /** @type {any} */ (globalCfg);
+      const confirmationCfg = globalConfig.planner?.confirmation;
       const requiresConfirmation = confirmationCfg?.enabled && 
         Array.isArray(confirmationCfg.requiredFor) &&
         confirmationCfg.requiredFor.includes(capabilityId);
@@ -170,7 +192,7 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
       }
       
       // Dry-run mode: return mock response without execution
-      if (globalCfg.features?.dry_run) {
+      if (globalConfig.features?.dry_run) {
         console.log(`🧪 [DRY-RUN] Would execute: ${plugin}.${op} on ${instance}`);
         return {
           ok: true,
@@ -197,7 +219,7 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
 
     case 'forbidden': {
       const { capabilityId } = planResult;
-      const userRole = planResult.user?.role || role || 'unknown';
+      const userRole = (/** @type {any} */ (planResult.user))?.role || role || 'unknown';
       return {
         ok: false,
         error: `Nemáš oprávnenie na túto akciu (${capabilityId || 'unknown capability'}). Tvoja rola: ${userRole}`,
@@ -207,7 +229,7 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
 
     case 'answer': {
       // Smalltalk/direct answer without tool execution
-      const { message } = planResult;
+      const message = /** @type {any} */ (planResult).message;
       return {
         ok: true,
         data: message || 'Ahoj!',
@@ -217,7 +239,8 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
 
     case 'clarify': {
       // Ask for clarification with suggestions
-      const { message, suggestions } = planResult;
+      const message = /** @type {any} */ (planResult).message;
+      const suggestions = /** @type {any} */ (planResult).suggestions;
       return {
         ok: false,
         action: 'clarify',
@@ -239,8 +262,8 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
     }
 
     case 'disambiguate': {
-      const { options } = planResult;
-      const optionsList = (options || []).slice(0, 3).map(opt => {
+      const options = /** @type {any} */ (planResult).options;
+      const optionsList = (options || []).slice(0, 3).map((/** @type {any} */ opt) => {
         const label = opt.label || opt.adapterId;
         const confidence = Math.round(opt.confidence * 100);
         const tags = opt.tags && opt.tags.length > 0 ? ` [${opt.tags.join(', ')}]` : '';
@@ -268,7 +291,9 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
 /**
  * Execute a tool call directly (without Planner).
  * For backward compatibility or when instance is explicitly specified.
- * args: { plugin, instance, op, args, actor, role, ip, capability, correlationId }
+ * @param {any} args - Tool call arguments { plugin, instance, op, args, actor, role, ip, capability, correlationId, _internal }
+ * @param {any} globalCfg - Global configuration
+ * @returns {Promise<any>} Result object
  */
 export async function dispatchToolCall(args, globalCfg) {
   const { plugin, instance, op, args: opArgs, actor, role, ip, capability, correlationId, _internal } = args || {};
@@ -295,7 +320,8 @@ export async function dispatchToolCall(args, globalCfg) {
         `Unknown capability: "${capability}". Available capabilities: ${available.join(', ')}`
       );
     }
-    console.log(`[dispatcher] Capability "${capability}" provided by plugin ${capabilityDef.plugin}@${capabilityDef.version}`);
+    const def = /** @type {any} */ (capabilityDef);
+    console.log(`[dispatcher] Capability "${capability}" provided by plugin ${def.plugin}@${def.version}`);
   }
 
   // ABAC Policy enforcement (if configured)
@@ -313,7 +339,8 @@ export async function dispatchToolCall(args, globalCfg) {
     const policyResult = evalPolicies(globalCfg.policies, policyCtx);
     if (!policyResult.ok) {
       console.warn('[dispatcher] Policy denied:', policyResult);
-      throw Errors.PolicyDenied(policyResult.reason, policyResult.details);
+      const details = /** @type {any} */ (policyResult).details;
+      throw Errors.PolicyDenied(policyResult.reason, details);
     }
   }
 
@@ -358,17 +385,17 @@ export async function dispatchToolCall(args, globalCfg) {
           maxOldGenerationSizeMb: workerCfg.resourceLimits.maxOldGenerationSizeMb || 128,
           maxYoungGenerationSizeMb: workerCfg.resourceLimits.maxYoungGenerationSizeMb || 64,
           stackSizeMb: workerCfg.resourceLimits.stackSizeMb || 4,
-        } : null,
+        } : {},
       };
       
       // Ensure pool is configured
       configurePool(reg.id, workerOpts);
       
       // Execute in worker
-      const result = await runAdapter(reg.id, modulePath, { ctx }, workerOpts);
+      const result = /** @type {any} */ (await runAdapter(reg.id, modulePath, { ctx }, workerOpts));
       
       if (!result.ok) {
-        const err = result.error || {};
+        const err = /** @type {any} */ (result.error || {});
         console.error('[dispatcher] Worker failed:', redact(err.message || 'unknown'));
         
         // Convert worker errors to AppError
@@ -390,14 +417,15 @@ export async function dispatchToolCall(args, globalCfg) {
     
     return out;
   } catch (e) {
+    const error = /** @type {any} */ (e);
     // Re-throw AppError as-is
-    if (e.name === 'AppError') {
-      throw e;
+    if (error.name === 'AppError') {
+      throw error;
     }
     
     // Wrap other errors
-    const errorMessage = String(e?.message || e);
+    const errorMessage = String(error?.message || error);
     console.error('[dispatcher] Tool call failed:', redact(errorMessage));
-    throw Errors.AdapterError(instance, op, errorMessage, {}, e);
+    throw Errors.AdapterError(instance, op, errorMessage, {}, error);
   }
 }
