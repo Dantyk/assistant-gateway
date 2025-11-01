@@ -421,7 +421,7 @@ export async function health(instanceConfig) {
     // Check SSH connectivity
     const ssh = instanceConfig.ssh;
     if (!ssh || !ssh.host) {
-      return { ok: false, message: 'SSH configuration missing' };
+      throw Errors.ConfigError('SSH configuration missing');
     }
     
     // Try a simple command (timeout 5s)
