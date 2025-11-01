@@ -151,8 +151,11 @@ export async function appendEvent({ actor, profileId, overlayId, text, tags = []
       key,
       value: redactedText,
       tags: eventTags
-    }
-  }, cfg);
+    },
+    _internal: true  // Bypass ABAC for internal memory operations
+  },
+      _internal: true
+    }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to store event: ${result.error}`);
@@ -194,8 +197,11 @@ export async function getRecents({ actor, profileId, overlayId, limit = 10, cfg,
       prefix,
       limit,
       order: 'desc'
-    }
-  }, cfg);
+    },
+    _internal: true  // Bypass ABAC for internal memory operations
+  },
+      _internal: true
+    }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to get recents: ${result.error}`);
@@ -236,8 +242,11 @@ export async function semanticSearch({ actor, profileId, overlayId, query, topK 
       prefix,
       topK,
       minScore
-    }
-  }, cfg);
+    },
+    _internal: true  // Bypass ABAC for internal memory operations
+  },
+      _internal: true
+    }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to semantic search: ${result.error}`);
@@ -270,7 +279,10 @@ export async function getSummary({ actor, profileId, overlayId, cfg, notesInstan
       plugin: 'notes',
       instance: notesInstanceId,
       op: 'note_get',
-      args: { key }
+      args: { key },
+      _internal: true  // Bypass ABAC for internal memory operations
+    },
+      _internal: true
     }, cfg);
     
     if (!result.ok) {
@@ -326,7 +338,9 @@ export async function setSummary({ actor, profileId, overlayId, text, cfg, notes
         `actor:${actor}`
       ]
     }
-  }, cfg);
+  },
+      _internal: true
+    }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to set summary: ${result.error}`);
@@ -362,7 +376,9 @@ export async function countEvents({ actor, profileId, overlayId, cfg, notesInsta
       prefix,
       limit: 10000 // Large limit to count all
     }
-  }, cfg);
+  },
+      _internal: true
+    }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to count events: ${result.error}`);
@@ -402,7 +418,9 @@ export async function pruneKeepLast({ actor, profileId, overlayId, keep, cfg, no
       limit: 10000,
       order: 'asc'
     }
-  }, cfg);
+  },
+      _internal: true
+    }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to list events for pruning: ${result.error}`);
@@ -419,7 +437,9 @@ export async function pruneKeepLast({ actor, profileId, overlayId, keep, cfg, no
         instance: notesInstanceId,
         op: 'note_delete',
         args: { key: event.key }
-      }, cfg);
+      },
+      _internal: true
+    }, cfg);
       
       if (delResult.ok) deleted++;
     } catch (error) {
@@ -461,7 +481,9 @@ export async function clearEvents({ actor, profileId, overlayId, cfg, notesInsta
       prefix,
       limit: 10000
     }
-  }, cfg);
+  },
+      _internal: true
+    }, cfg);
   
   if (!result.ok) {
     throw new Error(`Failed to list events for clearing: ${result.error}`);
@@ -477,7 +499,9 @@ export async function clearEvents({ actor, profileId, overlayId, cfg, notesInsta
         instance: notesInstanceId,
         op: 'note_delete',
         args: { key: event.key }
-      }, cfg);
+      },
+      _internal: true
+    }, cfg);
       
       if (delResult.ok) deleted++;
     } catch (error) {
@@ -508,3 +532,4 @@ export default {
   // Utils
   contentHash
 };
+

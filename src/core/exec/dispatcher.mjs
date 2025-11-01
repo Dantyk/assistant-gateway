@@ -271,7 +271,7 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
  * args: { plugin, instance, op, args, actor, role, ip, capability, correlationId }
  */
 export async function dispatchToolCall(args, globalCfg) {
-  const { plugin, instance, op, args: opArgs, actor, role, ip, capability, correlationId } = args || {};
+  const { plugin, instance, op, args: opArgs, actor, role, ip, capability, correlationId, _internal } = args || {};
   
   if (!plugin || !instance || !op) {
     throw Errors.BadRequest('Missing required fields: plugin, instance, op');
@@ -299,7 +299,8 @@ export async function dispatchToolCall(args, globalCfg) {
   }
 
   // ABAC Policy enforcement (if configured)
-  if (globalCfg.policies && globalCfg.policies.length > 0) {
+  // Skip policy check for internal calls (e.g., memory store operations)
+  if (!_internal && globalCfg.policies && globalCfg.policies.length > 0) {
     const policyCtx = {
       actor: actor || 'unknown',
       role: role || 'guest',
