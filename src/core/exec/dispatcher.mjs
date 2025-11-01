@@ -301,6 +301,7 @@ export async function dispatchToolCall(args, globalCfg) {
   // ABAC Policy enforcement (if configured)
   // Skip policy check for internal calls (e.g., memory store operations)
   if (!_internal && globalCfg.policies && globalCfg.policies.length > 0) {
+    console.log(`[dispatcher] 🔍 DEBUG Policy check - actor: "${actor}", role: "${role}", _internal: ${_internal}`);
     const policyCtx = {
       actor: actor || 'unknown',
       role: role || 'guest',

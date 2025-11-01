@@ -415,6 +415,8 @@ async function runWithProfiles({ userInput, instances, profileStack, actor, role
         ip: ip
       };
       
+      console.log(`[server] 🔍 DEBUG dispatchToolCall args:`, JSON.stringify({ actor: argsWithContext.actor, role: argsWithContext.role, ip: argsWithContext.ip, _internal: argsWithContext._internal }, null, 2));
+      
       const out = await dispatchToolCall(argsWithContext, cfg);
       
       if (out.ok) {
