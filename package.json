@@ -10,6 +10,8 @@
     "test-embeddings": "node src/cli/test-embeddings.mjs",
     "test": "node test/test-adapters-load.mjs && node test/test-error-model.mjs",
     "test:quick": "node test/quick-test.sh",
+    "test:plugins": "node --test test/plugin-*.conformance.mjs",
+    "plugin:scaffold": "node scripts/scaffold-plugin.mjs",
     "lint": "eslint . --ext .mjs,.js",
     "validate:config": "node scripts/validate-config.mjs",
     "check:legacy": "node scripts/check-legacy-config.mjs",

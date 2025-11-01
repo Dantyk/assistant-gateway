@@ -729,6 +729,47 @@ Plugins declare risk level for security auditing:
 
 ---
 
+## � Plugin Scaffold
+
+Create a new local plugin with automatic conformance tests:
+
+```bash
+npm run plugin:scaffold my-plugin
+npm run test:plugins
+```
+
+The scaffold generates:
+- `plugins-local/my-plugin/plugin.manifest.json` - Plugin metadata and capabilities
+- `plugins-local/my-plugin/index.mjs` - Adapter implementation
+- `plugins-local/my-plugin/README.md` - Documentation
+- `test/plugin-my-plugin.conformance.mjs` - Automated conformance tests
+
+**Conformance tests verify:**
+- Manifest validation (JSON Schema)
+- API version compatibility
+- Adapter contract (createAdapter, init, ops)
+- Capability naming convention (plugin.operation)
+- Operation execution (smoke tests)
+- Error handling
+
+**Example:**
+```bash
+# Create new plugin
+npm run plugin:scaffold weather
+
+# Edit implementation
+# - plugins-local/weather/index.mjs
+# - plugins-local/weather/plugin.manifest.json
+
+# Run conformance tests
+npm run test:plugins
+
+# Start server (plugin loaded automatically)
+npm start
+```
+
+---
+
 ## �📝 License
 
 MIT

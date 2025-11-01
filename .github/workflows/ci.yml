@@ -48,5 +48,8 @@ jobs:
           OPENWRT_HOST: 192.168.1.1
           PORT: 7777
       
+      - name: Run plugin conformance tests
+        run: npm run test:plugins
+      
       - name: Check for legacy config patterns
         run: npm run check:legacy
