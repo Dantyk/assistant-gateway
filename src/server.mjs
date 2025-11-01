@@ -311,13 +311,14 @@ function buildCallToolDef() {
 // ───────────────────────────────────────────────────────────────────────────────
 // Execute with profile stack (capability-based routing)
 // ───────────────────────────────────────────────────────────────────────────────
-async function runWithProfiles({ userInput, instances, profileStack, actor }) {
+async function runWithProfiles({ userInput, instances, profileStack, actor, role, ip }) {
   logger.debug('Running with profiles', {
     hasProfileStack: !!profileStack,
     primaryProfile: profileStack?.primary?.id,
     globalProfile: profileStack?.global?.id,
     instances,
-    actor
+    actor,
+    role
   });
   
   // Validation: profileStack is required
@@ -405,7 +406,16 @@ async function runWithProfiles({ userInput, instances, profileStack, actor }) {
       try { args = JSON.parse(tc.function.arguments || '{}'); } catch {}
       
       console.log(`  📞 call_tool(plugin="${args.plugin}", instance="${args.instance}", op="${args.op}", args=${JSON.stringify(args.args || {})})`);
-      const out = await dispatchToolCall(args, cfg);
+      
+      // Inject actor context (role, ip) into tool call args
+      const argsWithContext = {
+        ...args,
+        actor: actor,
+        role: role,
+        ip: ip
+      };
+      
+      const out = await dispatchToolCall(argsWithContext, cfg);
       
       if (out.ok) {
         console.log(`  ✅ Result: OK`);
@@ -687,7 +697,9 @@ async function orchestrate(userInput, req) {
           userInput, 
           instances, 
           profileStack,
-          actor
+          actor,
+          role,
+          ip: req.ip
         });
         
         logger.info('Request completed', { replyLength: reply?.length || 0 });
