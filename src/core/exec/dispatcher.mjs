@@ -32,7 +32,11 @@ import { expandEnvInObject } from '../loader.mjs';
 import { plan } from '../router/planner.mjs';
 import { redact } from '../telemetry/redact.mjs';
 import { ensureAdapter } from '../contracts/adapter.mjs';
-  recordFailure 
+import { 
+  canCall, 
+  recordSuccess, 
+  recordFailure,
+  getKey
 } from '../resilience/circuit-breaker.mjs';
 import { evalPolicies } from '../policy/abac.mjs';
 import { incCircuitOpen, incPolicyDenied } from '../telemetry/metrics.mjs';
