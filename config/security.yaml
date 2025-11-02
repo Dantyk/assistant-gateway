@@ -8,7 +8,7 @@ policies:
   - description: "Notes read/write for admins and parents"
     allow: true
     roles: ["admin", "parent"]
-    capabilities: ["notes.*", "note.*", "notes_list", "notes_get", "notes_set", "notes_delete", "notes_semantic_search"]
+    capabilities: ["notes.*", "note.*", "notes_*", "note_*"]
 
   - description: "Admins can manage WiFi/Router from LAN, 08:00–22:00"
     allow: true
