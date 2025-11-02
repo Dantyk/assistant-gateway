@@ -115,6 +115,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "breaker": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "threshold": { "type": "integer", "minimum": 1, "description": "Number of failures before circuit opens" },
+            "baseOpenMs": { "type": "integer", "minimum": 1, "description": "Initial circuit open duration in milliseconds (exponential backoff)" }
+          },
+          "description": "Circuit breaker configuration for automatic failure protection"
+        },
         "resourceLimits": {
           "type": "object",
           "additionalProperties": false,

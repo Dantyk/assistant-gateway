@@ -52,3 +52,5 @@ npm-debug.log*
 !models/README.md
 !data/README.md
 !secrets/README.md
+
+debug.log
