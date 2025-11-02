@@ -104,6 +104,9 @@ if (cfg.auth?.users_config) {
 const serverCfg = cfg.server || {};
 const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
+// Readiness tracking (set to true after all initialization)
+let isReady = false;
+
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -197,6 +200,19 @@ const actorRateLimiter = new RateLimiter({
   refillInterval: rateLimiterCfg.refill_interval || 1000
 });
 
+// Create per-role rate limiters (if configured)
+const roleLimiters = {};
+if (rateLimiterCfg.roles) {
+  for (const [role, limits] of Object.entries(rateLimiterCfg.roles)) {
+    roleLimiters[role] = new RateLimiter({
+      capacity: limits.points,
+      refillRate: Math.ceil(limits.points / (limits.durationSec || 60)), // distribute evenly
+      refillInterval: 1000 // 1 second
+    });
+    logger.info(`Created rate limiter for role: ${role}`, { points: limits.points, durationSec: limits.durationSec });
+  }
+}
+
 // Helmet – priateľské pre HTTP/LAN (žiadne vynútené COOP/COEP/HTTPS)
 app.use(helmet({
   crossOriginOpenerPolicy: false,
@@ -269,7 +285,12 @@ app.use('/api/', rateLimit({ windowMs: 60 * 1000, max: rpm, standardHeaders: tru
 app.use('/api/', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 // Per-actor token bucket rate limiting (applied to all /api routes)
-app.use('/api/', rateLimitMiddleware(actorRateLimiter, resolveActor));
+app.use('/api/', rateLimitMiddleware(
+  actorRateLimiter, 
+  resolveActor,
+  roleLimiters,
+  (req) => req.user?.role || resolveUserRole(req)
+));
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Job Queue Setup
@@ -1127,6 +1148,25 @@ app.get('/healthz', (req, res) => {
   return res.status(status).json(health);
 });
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// Readiness check (for load balancers)
+// ═══════════════════════════════════════════════════════════════════════════════
+app.get('/readyz', (req, res) => {
+  if (!isReady) {
+    return res.status(503).json({
+      ok: false,
+      reason: 'System still initializing (configs, plugins, memory)',
+      timestamp: Date.now()
+    });
+  }
+  
+  // System is ready for traffic
+  res.json({
+    ok: true,
+    timestamp: Date.now()
+  });
+});
+
 app.get('/metrics', async (req, res) => {
   try {
     // If prom-client is enabled, use it
@@ -1180,6 +1220,10 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 // ───────────────────────────────────────────────────────────────────────────────
+// Mark system as ready AFTER all routes registered
+isReady = true;
+console.log('✅ System ready for traffic');
+
 const port = Number(process.env.PORT || 7777);
 const server = app.listen(port, () => console.log(`Server beží na http://localhost:${port}  model=${model}`));
 

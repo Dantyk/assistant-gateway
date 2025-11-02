@@ -263,6 +263,20 @@ export const metrics = {
     'planner_llm_used_in_decision_total',
     'LLM intents actually used in routing decision',
     ['used'] // true, false
+  ),
+  
+  // Circuit breaker metrics
+  circuitOpen: new Counter(
+    'assistant_circuit_open_total',
+    'Total number of circuit breaker opens (prevents cascading failures)',
+    ['instance', 'op']
+  ),
+  
+  // ABAC policy denials
+  policyDenied: new Counter(
+    'assistant_policy_denied_total',
+    'Total number of requests denied by ABAC policies',
+    ['role', 'capability', 'reason']
   )
 };
 
@@ -294,4 +308,23 @@ export function resetMetrics() {
       metric.observations?.clear();
     }
   }
+}
+
+/**
+ * Increment circuit breaker open counter
+ * @param {string} instance - Instance ID
+ * @param {string} op - Operation name
+ */
+export function incCircuitOpen(instance, op) {
+  metrics.circuitOpen.inc({ instance, op });
+}
+
+/**
+ * Increment ABAC policy denied counter
+ * @param {string} role - User role
+ * @param {string} capability - Requested capability
+ * @param {string} reason - Denial reason
+ */
+export function incPolicyDenied(role, capability, reason) {
+  metrics.policyDenied.inc({ role, capability, reason });
 }

@@ -8,7 +8,7 @@
     "postinstall": "node src/scripts/check-deps.mjs",
     "build-index": "node src/cli/build-index.mjs",
     "test-embeddings": "node src/cli/test-embeddings.mjs",
-    "test": "node test/test-adapters-load.mjs && node test/test-error-model.mjs",
+    "test": "node test/test-adapters-load.mjs && node test/test-error-model.mjs && node test/test-planner-thresholds.mjs",
     "test:quick": "node test/quick-test.sh",
     "test:plugins": "node --test test/plugin-*.conformance.mjs",
     "plugin:scaffold": "node scripts/scaffold-plugin.mjs",

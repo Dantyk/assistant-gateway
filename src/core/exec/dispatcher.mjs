@@ -32,7 +32,10 @@ import { expandEnvInObject } from '../loader.mjs';
 import { plan } from '../router/planner.mjs';
 import { redact } from '../telemetry/redact.mjs';
 import { ensureAdapter } from '../contracts/adapter.mjs';
+  recordFailure 
+} from '../resilience/circuit-breaker.mjs';
 import { evalPolicies } from '../policy/abac.mjs';
+import { incCircuitOpen, incPolicyDenied } from '../telemetry/metrics.mjs';
 import { runAdapter, configurePool } from './worker-runner.mjs';
 import { Errors } from '../errors/app-error.mjs';
 import { getCapability, listCapabilities } from '../plugins/registry.mjs';
@@ -353,6 +356,8 @@ async function _dispatchToolCall(args, globalCfg) {
     const policyResult = evalPolicies(globalCfg.policies, policyCtx);
     if (!policyResult.ok) {
       console.warn('[dispatcher] Policy denied:', policyResult);
+      const capabilityStr = /** @type {string} */ (policyCtx.capability || op);
+      incPolicyDenied(role || 'unknown', capabilityStr, policyResult.reason || 'denied');
       const details = /** @type {any} */ (policyResult).details;
       throw Errors.PolicyDenied(policyResult.reason, details);
     }
@@ -371,6 +376,7 @@ async function _dispatchToolCall(args, globalCfg) {
   if (!_internal) {
     const circuitKey = getKey(instance, op);
     if (!canCall(circuitKey)) {
+      incCircuitOpen(instance, op);
       throw Errors.TemporaryUnavailable(instance, op, 'circuit_open');
     }
   }

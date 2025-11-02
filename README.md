@@ -40,6 +40,8 @@ npm start
 Server beží na: **http://localhost:7777**  
 Web klient: **http://localhost:7777/assistant/**
 
+**CI enforces safe planner thresholds** (auto_execute_min >= 0.70, delta_min >= 0.10) to prevent accidental execution.
+
 ---
 
 ## 📁 Configuration Split
@@ -468,12 +470,27 @@ server:
 ```
 
 **2. Per-Actor Token Bucket** (fine-grained control):
+
+Global defaults apply to all actors unless overridden by role:
 ```yaml
 rate_limit:
   capacity: 20           # Max tokens per actor
   refill_rate: 2         # Tokens added per interval
   refill_interval: 1000  # Refill every 1000ms
+  
+  # Per-role overrides (uses separate buckets)
+  roles:
+    admin:   { points: 120, durationSec: 60 }  # 120 requests/min
+    parent:  { points: 60,  durationSec: 60 }  # 60 requests/min
+    guest:   { points: 20,  durationSec: 60 }  # 20 requests/min
+    kid:     { points: 10,  durationSec: 60 }  # 10 requests/min
 ```
+
+**Behavior:**
+- If actor has a role AND `rate_limit.roles[role]` exists → use role-specific bucket
+- Otherwise → use global defaults (capacity/refill_rate/refill_interval)
+- Each role gets isolated buckets (admin won't drain parent's tokens)
+- Actor keying: IP + actor ID (preserves per-user isolation)
 
 View current token buckets: `GET /metrics` (search for `assistant_rate_limit_tokens`)
 
@@ -501,6 +518,62 @@ Access metrics:
 ```bash
 curl http://localhost:7777/metrics
 ```
+
+**Custom Metrics:**
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `assistant_requests_total` | Counter | `action`, `adapter` | Total requests processed |
+| `assistant_errors_total` | Counter | `type` | Total errors by type |
+| `assistant_request_duration_seconds` | Histogram | `route`, `method` | Request latency |
+| `assistant_circuit_open_total` | Counter | `instance`, `op` | Circuit breaker activations (prevents cascading failures) |
+| `assistant_policy_denied_total` | Counter | `role`, `capability`, `reason` | ABAC policy denials (security audit trail) |
+| `planner_llm_calls_total` | Counter | `status` | LLM intent classification calls |
+| `planner_llm_latency_ms` | Histogram | - | LLM latency distribution |
+
+**Circuit Breaker Metrics:**
+- `instance`: Instance ID (e.g., `oh_home`, `kidsweb`)
+- `op`: Operation name (e.g., `wifi_set`, `device_block`)
+- High values indicate repeated failures; check instance health
+
+**ABAC Denial Metrics:**
+- `role`: User role (admin/parent/guest/kid)
+- `capability`: Denied capability (e.g., `wifi.set`, `firewall.*`)
+- `reason`: Denial reason (`time_restriction`, `ip_mismatch`, `role_denied`, `default_deny`)
+- Use for security auditing and policy tuning
+
+### Health & Readiness Checks
+
+Two endpoints for different monitoring purposes:
+
+**1. Liveness: `GET /healthz`** (process health)
+
+Returns 200 if process is alive and critical components responding:
+- Vector DB connectivity check
+- Memory store health
+- Returns 503 if any critical component failing
+
+Use for: **Container orchestrators to restart dead processes**
+
+```json
+{
+  "ok": true,
+  "timestamp": 1234567890,
+  "vector_db": { "ok": true, "stats": {...} }
+}
+```
+
+**2. Readiness: `GET /readyz`** (ready for traffic)
+
+Returns 200 only after full initialization:
+- Configs validated
+- Plugins loaded
+- Memory/vector stores initialized
+- Returns 503 during startup or if initialization failed
+
+Use for: **Load balancers to route traffic only when ready**
+
+**Docker Compose users:** If you have a healthcheck on `/healthz`, consider switching to `/readyz` for load balancers to avoid premature traffic routing during startup.
 
 ### Policy (ABAC) - Fine-Grained Access Control
 
