@@ -43,7 +43,6 @@ import { incCircuitOpen, incPolicyDenied } from '../telemetry/metrics.mjs';
 import { runAdapter, configurePool } from './worker-runner.mjs';
 import { Errors } from '../errors/app-error.mjs';
 import { getCapability, listCapabilities } from '../plugins/registry.mjs';
-import { getKey, canCall, onSuccess, onFailure } from '../resilience/circuit.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -452,7 +451,7 @@ async function _dispatchToolCall(args, globalCfg) {
     
     // Circuit breaker: record success
     if (!_internal) {
-      onSuccess(circuitKey);
+      recordSuccess(circuitKey);
     }
     
     return out;
@@ -461,7 +460,7 @@ async function _dispatchToolCall(args, globalCfg) {
     
     // Circuit breaker: record failure
     if (!_internal) {
-      onFailure(circuitKey, breakerCfg);
+      recordFailure(circuitKey, breakerCfg);
     }
     
     // Re-throw AppError as-is
