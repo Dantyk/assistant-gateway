@@ -17,8 +17,8 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import OpenAI from 'openai';
 
-import { loadConfig } from './core/loader.mjs';
-import { validateAssistantConfig } from './core/config/validator.mjs';
+import { loadAllConfigs } from './core/config/load-all.mjs';
+import { validateAllConfigs } from './core/config/validator.mjs';
 import { loadUsersConfig } from './core/auth/load-users-config.mjs';
 import { loadAllPlugins } from './core/plugins/loader.mjs';
 import { setRegistry } from './core/plugins/registry.mjs';
@@ -69,12 +69,23 @@ console.log('✅ Prerequisites check completed\n');
 // ───────────────────────────────────────────────────────────────────────────────
 // Konfigurácia & OpenAI
 // ───────────────────────────────────────────────────────────────────────────────
-const cfg = loadConfig();
+const cfg = loadAllConfigs('./config');
 
-// Validate configuration (fail-fast on schema errors)
-const { ok: cfgOk, errors: cfgErr } = validateAssistantConfig(cfg);
-if (!cfgOk) {
-  console.error('❌ Invalid assistant.yaml:', cfgErr);
+// Check for split config mode or legacy single-file mode
+if (!cfg.__sources.security || !cfg.__sources.runtime) {
+  console.warn('⚠️  LEGACY MODE: Using monolithic assistant.yaml. Consider splitting into security.yaml and runtime.yaml for better organization.');
+  console.warn('   See README.md "Configuration Split" section for details.');
+}
+
+// Validate all configurations (fail-fast on schema errors)
+const validationResult = validateAllConfigs({
+  assistant: cfg,
+  security: cfg.__sources.security ? cfg : null,
+  runtime: cfg.__sources.runtime ? cfg : null
+});
+
+if (!validationResult.valid) {
+  console.error(`❌ Invalid configuration in ${validationResult.source}:`, validationResult.errors);
   process.exit(1);
 }
 console.log('✅ Configuration validated');

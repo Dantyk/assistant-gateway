@@ -14,7 +14,7 @@
     "plugin:scaffold": "node scripts/scaffold-plugin.mjs",
     "openapi:types": "openapi-typescript openapi/openapi.yaml -o src/types/openapi.d.ts",
     "lint": "eslint . --ext .mjs,.js",
-    "validate:config": "node scripts/validate-config.mjs",
+    "validate:config": "node scripts/validate-configs.mjs",
     "check:legacy": "node scripts/check-legacy-config.mjs",
     "vectors:rebuild": "node src/cli/vectors-rebuild.mjs"
   },

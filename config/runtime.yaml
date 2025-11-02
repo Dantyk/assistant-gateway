@@ -1,0 +1,51 @@
+# Runtime Configuration
+# Workers, circuit breaker, server settings, memory, telemetry
+
+# Server configuration
+server:
+  # Optional API key for /api/* routes (leave commented to disable)
+  api_key: "your-secret-api-key-here"
+  
+  # CORS: Whitelist allowed origins (for browser access)
+  cors_allow_origins:
+    - "http://localhost:7777"
+    - "http://127.0.0.1:7777"
+    - "http://192.168.1.195:7777"
+
+# Worker thread resource limits and timeouts
+workers:
+  breaker:
+    threshold: 5
+    baseOpenMs: 5000
+  
+  resourceLimits:
+    maxOldGenerationSizeMb: 128
+    maxYoungGenerationSizeMb: 64
+    stackSizeMb: 4
+  timeoutMs: 15000
+
+# Rate limiting (global token bucket)
+rate_limit:
+  capacity: 20
+  refill_rate: 2
+  refill_interval: 1000
+
+# Memory configuration (per-profile rolling memory)
+memory:
+  enabled: true
+  redact_pii: false
+  redact_ips: false
+  
+  summarize_after: 50
+  keep_after_summary: 10
+  max_events_per_profile: 100
+  
+  recency_events: 5
+  semantic_top_k: 3
+  min_score: 0.3
+  
+  summarizer_model: "gpt-4o-mini"
+  summarizer_max_tokens: 400
+  
+  overlay_merge_on_close: true
+  overlay_clear_after_merge: true

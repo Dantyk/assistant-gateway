@@ -7,6 +7,7 @@
     "profiles": { "type": "array", "items": { "$ref": "https://example.com/schema/profile.schema.json" } },
     "acl": {
       "type": "object",
+      "description": "DEPRECATED: Move to security.yaml. Still validated for backward compatibility.",
       "additionalProperties": true,
       "properties": {
         "roles": {
@@ -26,6 +27,7 @@
     "planner": { "type": "object" },
     "server": {
       "type": "object",
+      "description": "DEPRECATED: Move to runtime.yaml. Still validated for backward compatibility.",
       "additionalProperties": true,
       "properties": {
         "api_key": { "type": "string", "description": "Optional API key for /api/* routes (when set, clients must send x-api-key header)" },
@@ -43,6 +45,7 @@
     },
     "rate_limit": {
       "type": "object",
+      "description": "DEPRECATED: Move global settings to runtime.yaml and per-role settings to security.yaml. Still validated for backward compatibility.",
       "additionalProperties": true,
       "properties": {
         "capacity": { "type": "number", "description": "Token bucket capacity per actor" },
@@ -65,7 +68,7 @@
     },
     "policies": {
       "type": "array",
-      "description": "ABAC (Attribute-Based Access Control) policies for fine-grained authorization",
+      "description": "DEPRECATED: Move to security.yaml. ABAC (Attribute-Based Access Control) policies for fine-grained authorization. Still validated for backward compatibility.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -113,6 +116,7 @@
     },
     "workers": {
       "type": "object",
+      "description": "DEPRECATED: Move to runtime.yaml. Still validated for backward compatibility.",
       "additionalProperties": false,
       "properties": {
         "breaker": {
@@ -135,6 +139,11 @@
         },
         "timeoutMs": { "type": "integer", "minimum": 1, "description": "Worker timeout (milliseconds)" }
       }
+    },
+    "memory": {
+      "type": "object",
+      "description": "DEPRECATED: Move to runtime.yaml. Still validated for backward compatibility.",
+      "additionalProperties": true
     }
   },
   "required": ["adapters", "profiles"]

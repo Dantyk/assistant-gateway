@@ -1,0 +1,75 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://example.com/runtime.schema.json",
+  "title": "Runtime Configuration Schema",
+  "description": "Validates runtime.yaml with workers, breaker, server, memory settings",
+  "type": "object",
+  "properties": {
+    "server": {
+      "type": "object",
+      "description": "HTTP server configuration",
+      "properties": {
+        "api_key": { "type": "string" },
+        "cors_allow_origins": {
+          "type": "array",
+          "items": { "type": "string", "format": "uri" }
+        }
+      }
+    },
+    "workers": {
+      "type": "object",
+      "description": "Worker thread resource limits and circuit breaker",
+      "properties": {
+        "breaker": {
+          "type": "object",
+          "description": "Circuit breaker for worker operations",
+          "properties": {
+            "threshold": { "type": "integer", "minimum": 1 },
+            "baseOpenMs": { "type": "integer", "minimum": 100 }
+          },
+          "required": ["threshold", "baseOpenMs"]
+        },
+        "resourceLimits": {
+          "type": "object",
+          "properties": {
+            "maxOldGenerationSizeMb": { "type": "integer" },
+            "maxYoungGenerationSizeMb": { "type": "integer" },
+            "stackSizeMb": { "type": "integer" }
+          }
+        },
+        "timeoutMs": { "type": "integer", "minimum": 1000 }
+      },
+      "required": ["breaker", "resourceLimits", "timeoutMs"]
+    },
+    "rate_limit": {
+      "type": "object",
+      "description": "Global rate limit (token bucket)",
+      "properties": {
+        "capacity": { "type": "integer", "minimum": 1 },
+        "refill_rate": { "type": "integer", "minimum": 1 },
+        "refill_interval": { "type": "integer", "minimum": 100 }
+      },
+      "required": ["capacity", "refill_rate", "refill_interval"]
+    },
+    "memory": {
+      "type": "object",
+      "description": "Memory management configuration",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "redact_pii": { "type": "boolean" },
+        "redact_ips": { "type": "boolean" },
+        "summarize_after": { "type": "integer", "minimum": 1 },
+        "keep_after_summary": { "type": "integer", "minimum": 0 },
+        "max_events_per_profile": { "type": "integer", "minimum": 1 },
+        "recency_events": { "type": "integer", "minimum": 0 },
+        "semantic_top_k": { "type": "integer", "minimum": 0 },
+        "min_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "summarizer_model": { "type": "string" },
+        "summarizer_max_tokens": { "type": "integer", "minimum": 1 },
+        "overlay_merge_on_close": { "type": "boolean" },
+        "overlay_clear_after_merge": { "type": "boolean" }
+      }
+    }
+  },
+  "required": ["workers", "rate_limit"]
+}

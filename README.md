@@ -40,10 +40,22 @@ npm start
 Server beží na: **http://localhost:7777**  
 Web klient: **http://localhost:7777/assistant/**
 
-**Config validation:**
+---
+
+## 📁 Configuration Split
+
+Configuration is organized into 3 files for better separation of concerns:
+
+- **`config/assistant.yaml`** - Domain logic (adapters, profiles, planner configuration)
+- **`config/security.yaml`** - Security policies (ABAC rules, ACL roles, per-role rate limits)
+- **`config/runtime.yaml`** - Runtime settings (workers, circuit breaker, server, memory, telemetry)
+
+**Backward compatibility:** Single-file mode (`assistant.yaml` only) still works with warnings.
+
+**Validation:**
 - Configuration is validated on startup using JSON Schema (AJV)
 - Server exits immediately on schema errors (fail-fast)
-- Run `npm run validate:config` to validate without starting server
+- Run `npm run validate:config` to validate all configs without starting server
 
 **SSH security (host-key pinning):**
 - Production instances **must** set `known_hosts_file` in SSH config

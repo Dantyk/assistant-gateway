@@ -4,31 +4,6 @@ instructions_root: "./prompts"
 # See config/tts.yaml for detailed TTS settings
 tts: "config/tts.yaml"
 
-# ABAC (Attribute-Based Access Control) Policies
-# Policies are evaluated in order; first matching policy wins
-# IMPORTANT: Allow rules must come BEFORE deny rules
-policies:
-  - description: "Notes read/write for admins and parents"
-    allow: true
-    roles: ["admin", "parent"]
-    capabilities: ["notes.*", "note.*", "notes_list", "notes_search", "notes_semantic_search", "note_get", "note_set", "note_delete"]
-
-  - description: "Admins can manage WiFi/Router from LAN, 08:00–22:00"
-    allow: true
-    roles: ["admin"]
-    capabilities: [
-      # OpenWrt/kidsweb operation prefixes (without dot)
-      "kids_*", "quota_*", "web_*", "net_*", "system_*", "network_*", "uci_*", "opkg_*", "semantic_*",
-      # Capability IDs from registry (with dot)
-      "openwrt.*", "wifi.*", "dhcp.*", "firewall.*", "devices.*", "device.*", "quota.*", "kids.*"
-    ]
-    ip_cidr: ["192.168.1.0/24"]
-    time: { from: "08:00", to: "22:00" }
-
-  - description: "Default deny everything unless explicitly allowed"
-    deny: true
-    capabilities: ["*"]
-
 # Feature flags
 features:
   planner_routing: true  # Enable new capability-based Planner routing (default: true)
@@ -179,55 +154,6 @@ profiles:
         - regex: "wifi|wi[- ]?fi|heslo.*wifi|ssid"  # Fixed: removed (?i) inline flag (JS doesn't support it)
       end_keywords: ["koniec wifi", "hotovo wifi", "wifi done"]
 
-# Capability-based ACL (replaces domain-based policies)
-acl:
-  roles:
-    admin:
-      allow_capabilities: ["*"]  # All capabilities
-      deny_capabilities: []
-    
-    parent:
-      allow_capabilities:
-        - "lights.*"
-        - "scenes.*"
-        - "climate.*"
-        - "blinds.*"
-        - "wifi.*"
-        - "dhcp.*"
-        - "firewall.*"
-        - "devices.list"
-        - "device.block"
-        - "quota.get"
-        - "note.*"
-        - "notes.list"
-        - "notes.search"
-        - "notes.semantic_search"
-      deny_capabilities: []
-    
-    kid:
-      allow_capabilities:
-        - "lights.get"       # Can check lights status
-        - "climate.get"      # Can check temperature
-        - "note.get"         # Can read notes
-        - "note.set"         # Can save notes
-        - "notes.list"       # Can list notes
-      deny_capabilities:
-        - "wifi.*"           # Cannot change WiFi
-        - "firewall.*"       # Cannot access firewall
-        - "device.block"     # Cannot block devices
-        - "*.set"            # Cannot modify most things (except note.set)
-    
-    guest:
-      allow_capabilities:
-        - "climate.get"      # Can check temperature
-        - "note.get"         # Can read notes
-        - "notes.list"       # Can list notes
-      deny_capabilities:
-        - "*.set"            # Cannot modify anything
-        - "wifi.*"
-        - "firewall.*"
-        - "device.block"
-
 # Planner configuration
 planner:
   # LLM intent classification
@@ -282,65 +208,4 @@ planner:
       - "net.reboot"        # Rebooting network device
       - "wifi.set"          # Changing WiFi password
       # Add more risky capability IDs as needed
-
-# Server configuration
-server:
-  # Optional API key for /api/* routes (leave commented to disable)
-  api_key: "your-secret-api-key-here"
-  
-  # CORS: Whitelist allowed origins (for browser access)
-  # Default: http://localhost:7777 (if not specified)
-  cors_allow_origins:
-    - "http://localhost:7777"
-    - "http://127.0.0.1:7777"
-    - "http://192.168.1.195:7777"  # Raspberry Pi local network access
-
-# Rate limiting (per-actor token bucket)
-rate_limit:
-  capacity: 20           # Max tokens per actor bucket
-  refill_rate: 2         # Tokens added per refill interval
-  refill_interval: 1000  # Refill interval in milliseconds (1s)
-  
-  # Per-role rate limits (overrides global defaults)
-  roles:
-    admin:   { points: 120, durationSec: 60 }   # Generous for admins
-    parent:  { points: 60,  durationSec: 60 }   # Moderate for parents
-    guest:   { points: 20,  durationSec: 60 }   # Limited for guests
-    kid:     { points: 10,  durationSec: 60 }   # Restricted for kids
-
-# Worker thread resource limits and timeouts
-workers:
-  breaker:
-    threshold: 5        # failures before circuit opens
-    baseOpenMs: 5000    # initial open duration (exponential backoff)
-  
-  resourceLimits:
-    maxOldGenerationSizeMb: 128
-    maxYoungGenerationSizeMb: 64
-    stackSizeMb: 4
-  timeoutMs: 15000
-
-# Memory configuration (per-profile rolling memory)
-memory:
-  enabled: true                    # Enable profile memory feature
-  redact_pii: false                # Redact PII from stored events
-  redact_ips: false                # Redact IP addresses (optional, subset of redact_pii)
-  
-  # Event management
-  summarize_after: 50              # Trigger summary after N events
-  keep_after_summary: 10           # Keep last N events after summarization
-  max_events_per_profile: 100      # Hard limit per profile
-  
-  # Prompt injection
-  recency_events: 5                # Number of recent events to include in prompt
-  semantic_top_k: 3                # Top K semantic search results
-  min_score: 0.3                   # Minimum similarity score for semantic search
-  
-  # Summarization
-  summarizer_model: "gpt-4o-mini"  # Model for event summarization
-  summarizer_max_tokens: 400       # Max tokens for summary output
-  
-  # Overlay memory
-  overlay_merge_on_close: true     # Merge overlay memory into profile when closing
-  overlay_clear_after_merge: true  # Clear overlay events after merge
 
