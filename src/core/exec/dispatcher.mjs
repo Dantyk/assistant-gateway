@@ -34,10 +34,10 @@ import { redact } from '../telemetry/redact.mjs';
 import { ensureAdapter } from '../contracts/adapter.mjs';
 import { 
   canCall, 
-  recordSuccess, 
-  recordFailure,
+  onSuccess, 
+  onFailure,
   getKey
-} from '../resilience/circuit-breaker.mjs';
+} from '../resilience/circuit.mjs';
 import { evalPolicies } from '../policy/abac.mjs';
 import { incCircuitOpen, incPolicyDenied } from '../telemetry/metrics.mjs';
 import { runAdapter, configurePool } from './worker-runner.mjs';
@@ -451,7 +451,7 @@ async function _dispatchToolCall(args, globalCfg) {
     
     // Circuit breaker: record success
     if (!_internal) {
-      recordSuccess(circuitKey);
+      onSuccess(circuitKey);
     }
     
     return out;
@@ -460,7 +460,7 @@ async function _dispatchToolCall(args, globalCfg) {
     
     // Circuit breaker: record failure
     if (!_internal) {
-      recordFailure(circuitKey, breakerCfg);
+      onFailure(circuitKey, breakerCfg);
     }
     
     // Re-throw AppError as-is
