@@ -25,6 +25,7 @@ import { setRegistry } from './core/plugins/registry.mjs';
 import { initDispatcher, dispatchToolCall, dispatchViaPlan } from './core/exec/dispatcher.mjs';
 import { buildPromptFromProfileStack, getPromptForPlan, buildProfileMemoryFragment } from './core/prompt/prompt-builder.mjs';
 import { plan, getAdapterLabel } from './core/router/planner.mjs';
+import { getPending, deletePending, gc as gcPendingStore } from './core/confirm/pending-store.mjs';
 import { saveLastProfile } from './core/router/profile-resolver.mjs';
 import { resolveUserRole } from './core/auth/role-resolver.mjs';
 import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
@@ -351,14 +352,15 @@ function buildCallToolDef() {
 // ───────────────────────────────────────────────────────────────────────────────
 // Execute with profile stack (capability-based routing)
 // ───────────────────────────────────────────────────────────────────────────────
-async function runWithProfiles({ userInput, instances, profileStack, actor, role, ip }) {
+async function runWithProfiles({ userInput, instances, profileStack, actor, role, ip, confirmed }) {
   logger.debug('Running with profiles', {
     hasProfileStack: !!profileStack,
     primaryProfile: profileStack?.primary?.id,
     globalProfile: profileStack?.global?.id,
     instances,
     actor,
-    role
+    role,
+    confirmed
   });
   
   // Validation: profileStack is required
@@ -447,11 +449,12 @@ async function runWithProfiles({ userInput, instances, profileStack, actor, role
       
       console.log(`  📞 call_tool(plugin="${args.plugin}", instance="${args.instance}", op="${args.op}", args=${JSON.stringify(args.args || {})})`);
       
-      // Inject actor context (role, ip) into tool call args
+      // Inject actor context (role, ip, confirmed) into tool call args
       const argsWithContext = {
         ...args,
         actor: actor,
         role: role,
+        confirmed: confirmed === true,
         ip: ip
       };
       
@@ -626,8 +629,8 @@ Overlays are contextual prompt layers that auto-activate based on keywords and e
 // ───────────────────────────────────────────────────────────────────────────────
 // Orchestration: capability-based routing with profiles
 // ───────────────────────────────────────────────────────────────────────────────
-async function orchestrate(userInput, req) {
-  logger.info('Orchestrate started', { input: redactUserInput(userInput) });
+async function orchestrate(userInput, req, confirmed = false) {
+  logger.info('Orchestrate started', { input: redactUserInput(userInput), confirmed });
   
   let actor = resolveActor(req);
   logger.debug('Resolved actor', { actor });
@@ -739,7 +742,8 @@ async function orchestrate(userInput, req) {
           profileStack,
           actor,
           role,
-          ip: req.ip
+          ip: req.ip,
+          confirmed
         });
         
         logger.info('Request completed', { replyLength: reply?.length || 0 });
@@ -802,7 +806,8 @@ async function orchestrate(userInput, req) {
             profileStack,
             actor,
             role,
-            ip: req.ip
+            ip: req.ip,
+            confirmed
           });
           
           logger.info('Disambiguation auto-selected', { 
@@ -833,6 +838,9 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     const input = req.body?.input;
     if (!input || typeof input !== 'string') return res.status(400).json({ error: 'input.required' });
     
+    // Extract confirmed flag from request body (boolean, defaults to false)
+    const confirmed = req.body?.confirmed === true;
+    
     // Log request info including user/role details
     actor = req.headers['x-user-id'] 
       || req.cookies?.user_id 
@@ -848,10 +856,11 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
       method: req.method,
       actor,
       ip: req.ip || req.socket?.remoteAddress || 'unknown',
-      input_preview: redactUserInput(input).substring(0, 100)
+      input_preview: redactUserInput(input).substring(0, 100),
+      confirmed
     });
     
-    const reply = await orchestrate(input, req);
+    const reply = await orchestrate(input, req, confirmed);
     const durationMs = Date.now() - startTime;
     
     // Apply TTS audio hints if text contains technical content
@@ -890,6 +899,28 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     // Track error
     metrics.errors.inc({ type: e.name || 'UnknownError' });
     
+    // Handle NeedConfirmation error (HTTP 409)
+    if (e.code === 'ERR_NEED_CONFIRMATION') {
+      logger.warn('Confirmation required', {
+        path: req.path,
+        method: req.method,
+        actor,
+        capability: e.details?.capability,
+        requestId: e.details?.requestId,
+        status: 409
+      });
+      
+      return res.status(409).json({
+        ok: false,
+        need_confirm: true,
+        capability: e.details?.capability,
+        requestId: e.details?.requestId,
+        reason: 'need_confirm',
+        message: e.message,
+        details: e.details
+      });
+    }
+    
     logger.error('Request failed', {
       path: req.path,
       method: req.method,
@@ -899,6 +930,122 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
     });
     
     return res.status(500).json({ error: String(e.message || e) });
+  }
+});
+
+// ───────────────────────────────────────────────────────────────────────────────
+// CONFIRM - Two-step confirmation endpoint (POST /api/assistant/confirm)
+// ───────────────────────────────────────────────────────────────────────────────
+app.post(['/api/assistant/confirm', '/assistant/api/assistant/confirm'], async (req, res) => {
+  const startTime = Date.now();
+  let actor = 'unknown';
+  
+  try {
+    const { requestId } = req.body || {};
+    
+    if (!requestId || typeof requestId !== 'string') {
+      return res.status(400).json({ 
+        ok: false, 
+        error: 'requestId.required',
+        message: 'Missing or invalid requestId in request body'
+      });
+    }
+    
+    // Resolve actor
+    actor = resolveActor(req);
+    
+    logger.info('Confirm request received', {
+      path: req.path,
+      method: req.method,
+      actor,
+      requestId,
+      ip: req.ip || req.socket?.remoteAddress || 'unknown'
+    });
+    
+    // Retrieve pending confirmation
+    const pending = getPending(requestId);
+    
+    if (!pending) {
+      logger.warn('Pending confirmation not found or expired', {
+        requestId,
+        actor
+      });
+      
+      return res.status(404).json({
+        ok: false,
+        error: 'expired',
+        message: 'Confirmation request expired or not found. Please retry the original operation.'
+      });
+    }
+    
+    // Verify actor matches (security check)
+    if (pending.ctx?.actor && pending.ctx.actor !== actor) {
+      logger.warn('Actor mismatch in confirmation', {
+        requestId,
+        expectedActor: pending.ctx.actor,
+        actualActor: actor
+      });
+      
+      return res.status(403).json({
+        ok: false,
+        error: 'actor_mismatch',
+        message: 'Confirmation request belongs to a different user'
+      });
+    }
+    
+    // Re-dispatch with confirmed=true
+    logger.debug('Re-dispatching with confirmation', {
+      requestId,
+      capability: pending.capability,
+      actor
+    });
+    
+    const argsWithConfirmed = {
+      ...pending.args,
+      actor: pending.ctx?.actor || actor,
+      role: pending.ctx?.role,
+      ip: pending.ctx?.ip || req.ip,
+      confirmed: true,
+      correlationId: pending.correlationId || requestId
+    };
+    
+    const result = await dispatchToolCall(argsWithConfirmed, cfg);
+    
+    // Delete pending entry on success
+    deletePending(requestId);
+    
+    const durationMs = Date.now() - startTime;
+    
+    logger.info('Confirmation completed', {
+      requestId,
+      capability: pending.capability,
+      actor,
+      durationMs,
+      status: 200
+    });
+    
+    return res.status(200).json({
+      ok: true,
+      status: 'completed',
+      result,
+      capability: pending.capability
+    });
+    
+  } catch (e) {
+    metrics.errors.inc({ type: e.name || 'UnknownError' });
+    
+    logger.error('Confirmation failed', {
+      path: req.path,
+      method: req.method,
+      actor,
+      status: 500,
+      error: e.message || String(e)
+    });
+    
+    return res.status(500).json({ 
+      ok: false,
+      error: String(e.message || e) 
+    });
   }
 });
 
@@ -1227,8 +1374,14 @@ console.log('✅ System ready for traffic');
 const port = Number(process.env.PORT || 7777);
 const server = app.listen(port, () => console.log(`Server beží na http://localhost:${port}  model=${model}`));
 
+// Periodic garbage collection for pending confirmations (every 30 seconds)
+const gcInterval = setInterval(() => {
+  gcPendingStore();
+}, 30_000);
+
 function shutdown() { 
   console.log('🛑 Shutting down gracefully...');
+  clearInterval(gcInterval);
   shutdownJobQueue();
   try { 
     server.close(() => {

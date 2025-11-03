@@ -68,8 +68,94 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/NeedConfirmation'
         '429':
           $ref: '#/components/responses/RateLimitExceeded'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/assistant/confirm:
+    post:
+      summary: Confirm pending operation
+      operationId: confirmOperation
+      tags: [Assistant]
+      description: |
+        Two-step confirmation endpoint. After receiving a 409 NeedConfirmation response 
+        from /api/assistant, call this endpoint with the requestId to confirm and execute 
+        the operation.
+        
+        Security: requestId has a 2-minute TTL and is bound to the actor who initiated it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId]
+              properties:
+                requestId:
+                  type: string
+                  format: uuid
+                  description: Request ID from the 409 NeedConfirmation response
+                  example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: Operation confirmed and executed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, status, capability]
+                properties:
+                  ok:
+                    type: boolean
+                    enum: [true]
+                  status:
+                    type: string
+                    enum: [completed]
+                  capability:
+                    type: string
+                    description: The capability that was executed
+                    example: "openwrt.wifi.password"
+                  result:
+                    type: object
+                    description: Result from the operation
+                    additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Actor mismatch - confirmation belongs to different user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    enum: [false]
+                  error:
+                    type: string
+                    enum: [actor_mismatch]
+                  message:
+                    type: string
+        '404':
+          description: Confirmation expired or not found
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, error, message]
+                properties:
+                  ok:
+                    type: boolean
+                    enum: [false]
+                  error:
+                    type: string
+                    enum: [expired]
+                  message:
+                    type: string
+                    example: "Confirmation request expired or not found. Please retry the original operation."
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -188,6 +274,10 @@ components:
           type: string
           description: User profile for context and preferences
           example: "smarthome"
+        confirmed:
+          type: boolean
+          description: Set to true to satisfy ABAC require_confirm rules. Required when retrying after 409 need_confirm response.
+          example: false
 
     AssistantResponse:
       type: object
@@ -337,6 +427,51 @@ components:
             ok: false
             error: "Policy denied: role_denied"
             code: "ERR_POLICY_DENIED"
+
+    NeedConfirmation:
+      description: Confirmation required for risky operation
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, need_confirm, capability, requestId, reason]
+            properties:
+              ok:
+                type: boolean
+                enum: [false]
+                description: Always false for error responses
+              need_confirm:
+                type: boolean
+                enum: [true]
+                description: Indicates confirmation is required
+              capability:
+                type: string
+                description: Capability that requires confirmation
+                example: "openwrt.wifi.password"
+              requestId:
+                type: string
+                format: uuid
+                description: Unique request identifier for confirmation via POST /api/assistant/confirm
+                example: "550e8400-e29b-41d4-a716-446655440000"
+              reason:
+                type: string
+                enum: ["need_confirm"]
+                description: Error reason code
+              message:
+                type: string
+                description: Human-readable explanation
+                example: "This operation requires explicit confirmation"
+              details:
+                type: object
+                description: Additional context (e.g., policy hints, TTL)
+                additionalProperties: true
+          example:
+            ok: false
+            need_confirm: true
+            capability: "openwrt.wifi.password"
+            requestId: "550e8400-e29b-41d4-a716-446655440000"
+            reason: "need_confirm"
+            message: "Changing WiFi password requires explicit confirmation"
 
     NotFound:
       description: Resource not found

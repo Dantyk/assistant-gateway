@@ -44,6 +44,7 @@ import { incCircuitOpen, incPolicyDenied, incNeedConfirm } from '../telemetry/me
 import { runAdapter, configurePool } from './worker-runner.mjs';
 import { Errors } from '../errors/app-error.mjs';
 import { getCapability, listCapabilities } from '../plugins/registry.mjs';
+import { putPending } from '../confirm/pending-store.mjs';
 import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
 import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
 import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
@@ -364,7 +365,29 @@ async function _dispatchToolCall(args, globalCfg) {
     if (policyResult.need_confirm) {
       const capabilityStr = /** @type {string} */ (policyCtx.capability || op);
       incNeedConfirm(role || 'unknown', capabilityStr);
-      throw Errors.NeedConfirmation(capabilityStr, policyResult.details);
+      
+      // Generate requestId and store pending confirmation
+      const requestId = correlationId || crypto.randomUUID();
+      
+      // Sanitize args: remove any fields that might contain secrets
+      const sanitizedArgs = { ...opArgs };
+      const sensitiveKeys = ['password', 'secret', 'token', 'key', 'apiKey', 'apiSecret', 'passphrase'];
+      for (const key of sensitiveKeys) {
+        if (key in sanitizedArgs) {
+          sanitizedArgs[key] = '[REDACTED]';
+        }
+      }
+      
+      // Store pending payload (no secrets, TTL 2 minutes)
+      putPending(requestId, {
+        capability: capabilityStr,
+        args: { plugin, instance, op, args: sanitizedArgs, capability },
+        ctx: { actor, role, ip },
+        correlationId: requestId
+      });
+      
+      const errorDetails = { ...policyResult.details, requestId };
+      throw Errors.NeedConfirmation(capabilityStr, errorDetails);
     }
     
     // Handle policy denial

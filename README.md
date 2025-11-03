@@ -188,6 +188,174 @@ Client must retry with `confirmed: true`:
 - `assistant_policy_denied_total{role,capability,reason}`
 - `assistant_need_confirm_total{role,capability}`
 
+### Two-Step Confirmation Flow
+
+Risky operations marked with `require_confirm: true` in ABAC policies trigger a two-step confirmation flow.
+
+#### Method 1: Convenience Endpoint (Recommended)
+
+**Step 1: Initial request** → Receive 409 with `requestId`:
+```bash
+curl -X POST http://localhost:7777/api/command \
+  -H "Content-Type: application/json" \
+  -d '{"input": "zmeň heslo na wifi"}'
+```
+
+**Response (HTTP 409 Conflict):**
+```json
+{
+  "ok": false,
+  "need_confirm": true,
+  "capability": "openwrt.wifi.password",
+  "requestId": "550e8400-e29b-41d4-a716-446655440000",
+  "reason": "need_confirm",
+  "message": "Action requires user confirmation: openwrt.wifi.password"
+}
+```
+
+**Step 2: Confirm via dedicated endpoint:**
+```bash
+curl -X POST http://localhost:7777/api/assistant/confirm \
+  -H "Content-Type: application/json" \
+  -d '{"requestId": "550e8400-e29b-41d4-a716-446655440000"}'
+```
+
+**Response (HTTP 200 OK):**
+```json
+{
+  "ok": true,
+  "status": "completed",
+  "capability": "openwrt.wifi.password",
+  "result": { "success": true }
+}
+```
+
+**Benefits:**
+- ✅ **Simpler client code** – just POST the `requestId`
+- ✅ **No need to store original input** – server caches it (2-minute TTL)
+- ✅ **Security built-in** – args sanitized, actor verified, no secrets stored
+
+#### Method 2: Manual Re-POST with `confirmed` flag
+
+**Step 1: Initial request** → Receive 409:
+```bash
+curl -X POST http://localhost:7777/api/command \
+  -H "Content-Type: application/json" \
+  -d '{"input": "zmeň heslo na wifi"}'
+```
+
+**Step 2: Retry same request with `confirmed: true`:**
+```bash
+curl -X POST http://localhost:7777/api/command \
+  -H "Content-Type: application/json" \
+  -d '{"input": "zmeň heslo na wifi", "confirmed": true}'
+```
+
+**When to use:** Legacy clients, or when you need to modify the request before confirming.
+
+#### UI Implementation (Method 1)
+
+```javascript
+// 1. Initial request
+const resp1 = await fetch('/api/command', {
+  method: 'POST',
+  headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify({input: userInput})
+});
+
+// 2. Handle 409 → show dialog → confirm
+if (resp1.status === 409) {
+  const {capability, message, requestId} = await resp1.json();
+  
+  if (confirm(`${message}\n\nConfirm action?`)) {
+    const resp2 = await fetch('/api/assistant/confirm', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({requestId})
+    });
+    
+    if (resp2.status === 404) {
+      alert('Confirmation expired (2min TTL). Please retry.');
+    } else if (resp2.ok) {
+      const result = await resp2.json();
+      console.log('Success:', result);
+    }
+  }
+}
+```
+
+#### Security Considerations
+
+**Pending Cache (Method 1):**
+- **TTL:** 2 minutes (hardcoded, requests expire automatically)
+- **Sanitization:** Sensitive args (`password`, `secret`, `token`, etc.) are redacted as `[REDACTED]`
+- **Actor binding:** `requestId` is tied to the actor who initiated it; different user → 403
+- **No secrets stored:** Original sensitive values are NOT cached; only metadata + sanitized args
+- **Garbage collection:** Expired entries auto-removed every 30 seconds
+
+**Best practices:**
+- Never pass raw passwords in `args` if you can avoid it (use indirect references like "rotate to stored value")
+- Method 1 is safer than Method 2 (client doesn't hold sensitive data during confirmation)
+
+---
+
+## 🔤 Capability Naming Convention
+
+**Target format:** `plugin.resource.action`
+
+All capability identifiers should follow this 3-part dotted naming scheme:
+- **plugin**: Plugin/adapter name (e.g., `openhab`, `openwrt`, `notes`)
+- **resource**: Resource type (e.g., `lights`, `wifi`, `note`)
+- **action**: Operation (e.g., `get`, `set`, `list`, `delete`)
+
+**Examples:**
+- ✅ `openhab.lights.set`
+- ✅ `openwrt.wifi.password`
+- ✅ `notes.note.search`
+- ❌ `lights.set` (missing plugin)
+- ❌ `wifi_password` (underscores, missing structure)
+- ❌ `net_list` (underscores instead of dots)
+
+### Normalization Workflow
+
+**1. Find non-standard capabilities:**
+```bash
+npm run caps:find
+```
+This scans the repository and generates `tmp/capability-report.json` with all capability-like strings found in code, configs, and manifests.
+
+**2. Create mapping file:**
+
+Create `capability-map.json` in project root:
+```json
+{
+  "wifi.password": "openwrt.wifi.password",
+  "lights.set": "openhab.lights.set",
+  "net_list": "openwrt.network.list",
+  "note_search": "notes.note.search"
+}
+```
+
+**3. Preview changes (dry-run):**
+```bash
+npm run caps:apply
+```
+
+**4. Apply changes:**
+```bash
+npm run caps:apply -- --apply
+```
+
+**5. Manual updates required:**
+
+After running `caps:apply`, you **must** also update:
+- **`config/security.yaml`** - ABAC policies (capabilities arrays, glob patterns)
+- **Plugin manifests** - `plugin.manifest.json` (capabilities[].name)
+- **ACL role configs** - If using capability-based ACLs
+- **Test fixtures** - Mock data with hardcoded capabilities
+
+**ESLint guard:** The linter warns on string literals that look like capabilities but don't match `plugin.resource.action` format. Run `npm run lint` after normalization to catch stragglers.
+
 ---
 
 ## 🏗️ Architecture
