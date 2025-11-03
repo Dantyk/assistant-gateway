@@ -238,7 +238,19 @@ async function showConfirmationDialog(data, originalText) {
       const result = await resp.json();
       
       if (resp.ok) {
-        const reply = result.reply || result.result || 'Operácia bola potvrdená a vykonaná.';
+        // Extract reply from nested result object
+        let reply = 'Operácia bola potvrdená a vykonaná.';
+        
+        if (typeof result.result === 'string') {
+          reply = result.result;
+        } else if (result.result?.output) {
+          reply = result.result.output;
+        } else if (result.result?.message) {
+          reply = result.result.message;
+        } else if (result.reply) {
+          reply = result.reply;
+        }
+        
         const html = marked.parse(reply);
         log(`<b>Asistent:</b> ${html}`);
         speak(reply);
