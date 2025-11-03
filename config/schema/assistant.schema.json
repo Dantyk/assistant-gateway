@@ -110,7 +110,11 @@
             "description": "Allowed time window"
           },
           "allow": { "type": "boolean", "description": "Allow matching requests (mutually exclusive with deny)" },
-          "deny": { "type": "boolean", "description": "Deny matching requests (mutually exclusive with allow)" }
+          "deny": { "type": "boolean", "description": "Deny matching requests (mutually exclusive with allow)" },
+          "require_confirm": { 
+            "type": "boolean", 
+            "description": "If true, operation requires explicit user confirmation even when allowed"
+          }
         }
       }
     },
