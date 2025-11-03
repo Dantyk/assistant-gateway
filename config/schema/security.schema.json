@@ -15,6 +15,10 @@
           "description": { "type": "string" },
           "allow": { "type": "boolean" },
           "deny": { "type": "boolean" },
+          "require_confirm": { 
+            "type": "boolean",
+            "description": "If true, operation requires explicit user confirmation even when allowed"
+          },
           "roles": {
             "type": "array",
             "items": { "type": "string" }
