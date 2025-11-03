@@ -26,6 +26,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { trace } from '@opentelemetry/api';
 import YAML from 'yaml';
 
@@ -391,7 +392,7 @@ async function _dispatchToolCall(args, globalCfg) {
       incNeedConfirm(role || 'unknown', capabilityStr);
       
       // Generate requestId and store pending confirmation
-      const requestId = correlationId || crypto.randomUUID();
+      const requestId = correlationId || randomUUID();
       
       // Sanitize args: remove any fields that might contain secrets
       const sanitizedArgs = { ...opArgs };
