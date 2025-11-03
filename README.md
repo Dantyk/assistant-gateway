@@ -156,6 +156,40 @@ Circuit opens after `threshold` consecutive failures. Open duration doubles with
 
 ---
 
+## 🔒 Authorization Model
+
+**Enforcement Point:** `dispatcher.mjs` performs ABAC policy checks **before** execution.
+
+**Evaluation Logic (DENY > ALLOW > default-deny):**
+
+1. **DENY rules win:** If ANY matching rule has `deny: true` → request is rejected
+2. **ALLOW rules:** If ANY matching rule has `allow: true`:
+   - If rule has `require_confirm: true` and request lacks `confirmed: true` → return `need_confirm` error
+   - Otherwise → request is allowed
+3. **Default deny:** If no rules match → request is denied
+
+**Policy Matching:** A rule "matches" only if ALL specified attributes match (role ∈ roles, capability matches glob, IP in CIDR, time in window).
+
+**Confirmation Flow:**
+```yaml
+policies:
+  - allow: true
+    roles: ["admin"]
+    capabilities: ["wifi.set", "firewall.*"]
+    require_confirm: true  # Forces UI confirmation dialog
+```
+
+Client must retry with `confirmed: true`:
+```json
+{"action": "execute", "capability": "wifi.set", "args": {...}, "confirmed": true}
+```
+
+**Metrics:** 
+- `assistant_policy_denied_total{role,capability,reason}`
+- `assistant_need_confirm_total{role,capability}`
+
+---
+
 ## 🏗️ Architecture
 
 **2-layer hierarchy:**

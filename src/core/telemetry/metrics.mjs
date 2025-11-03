@@ -277,6 +277,13 @@ export const metrics = {
     'assistant_policy_denied_total',
     'Total number of requests denied by ABAC policies',
     ['role', 'capability', 'reason']
+  ),
+  
+  // ABAC confirmation required
+  needConfirm: new Counter(
+    'assistant_need_confirm_total',
+    'Total number of requests requiring user confirmation',
+    ['role', 'capability']
   )
 };
 
@@ -327,4 +334,13 @@ export function incCircuitOpen(instance, op) {
  */
 export function incPolicyDenied(role, capability, reason) {
   metrics.policyDenied.inc({ role, capability, reason });
+}
+
+/**
+ * Increment need confirmation counter
+ * @param {string} role - User role
+ * @param {string} capability - Requested capability
+ */
+export function incNeedConfirm(role, capability) {
+  metrics.needConfirm.inc({ role, capability });
 }

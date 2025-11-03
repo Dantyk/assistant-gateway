@@ -1,0 +1,467 @@
+--- src/core/policy/abac.mjs (ORIGINAL)
++++ src/core/policy/abac.mjs (SIMPLIFIED: DENY > ALLOW > default-deny + require_confirm)
+@@ -1,230 +1,140 @@
+ /**
+  * Attribute-Based Access Control (ABAC) policy evaluation
+- * Fine-grained access control beyond role-based permissions
++ * Simplified enforcement: DENY > ALLOW > default-deny
++ * Supports require_confirm obligation on ALLOW rules
+  */
+ 
+ import ipaddr from 'ipaddr.js';
+ 
+ /**
+  * Evaluate ABAC policies against request context
+- * All conditions in a policy must pass (AND logic)
+- * Returns first failing policy or success
++ * 
++ * Enforcement logic:
++ * 1. If ANY matching rule has deny:true → reject (reason: "deny_rule")
++ * 2. Else if ANY matching rule has allow:true:
++ *    - If ANY allowed rule has require_confirm:true and !ctx.confirmed → need_confirm
++ *    - Else allow
++ * 3. Else → default deny (reason: "default_deny")
+  * 
+  * @param {Array<Object>} policies - Array of policy definitions
+  * @param {Object} ctx - Request context
+  * @param {string} ctx.actor - User/actor ID
+  * @param {string} ctx.role - Resolved role (admin, parent, guest, etc.)
+  * @param {string} ctx.instanceId - Target instance ID
+  * @param {string} ctx.capability - Capability ID (e.g., "lights.set")
+  * @param {string} ctx.ip - Client IP address
++ * @param {boolean} [ctx.confirmed] - User confirmed action (for require_confirm)
+  * @param {Date} [ctx.now] - Current timestamp (for testing)
+- * @returns {{ok: boolean, reason?: string, policy?: number}} Result with failure reason
++ * @returns {{ok: boolean, need_confirm?: boolean, reason?: string, details?: any}}
+  */
+ export function evalPolicies(policies = [], ctx) {
+   if (!policies || policies.length === 0) {
+-    // No policies = allow by default
+-    return { ok: true };
++    return { ok: false, reason: 'default_deny' };
+   }
+   
++  const matchingRules = [];
++  
+   for (let i = 0; i < policies.length; i++) {
+     const p = policies[i];
+-    const conditionsMatch = checkPolicyConditions(p, ctx);
+     
+-    // If conditions don't match, skip to next policy
+-    if (!conditionsMatch.match) {
++    // Check if ALL specified attributes match
++    if (!allConditionsMatch(p, ctx)) {
+       continue;
+     }
+     
+-    // Conditions match - check allow/deny
+-    if (p.allow) {
+-      // Policy explicitly allows - grant access
+-      return { ok: true };
+-    }
+-    
+-    if (p.deny) {
+-      // Policy explicitly denies - reject access
+-      return { 
+-        ok: false, 
+-        reason: conditionsMatch.reason || 'policy_denied',
+-        policy: i,
+-        details: conditionsMatch.details || { policy: p.description }
+-      };
+-    }
++    matchingRules.push({ index: i, policy: p });
+   }
+   
+-  // No matching policy - default deny
+-  return { 
+-    ok: false, 
+-    reason: 'no_matching_policy',
+-    details: { message: 'No policy matched the request' }
+-  };
++  // Step 1: Check for ANY deny rule
++  const denyRule = matchingRules.find(r => r.policy.deny === true);
++  if (denyRule) {
++    return {
++      ok: false,
++      reason: 'deny_rule',
++      details: { policy: denyRule.policy.description, index: denyRule.index }
++    };
++  }
++  
++  // Step 2: Check for ANY allow rule
++  const allowRules = matchingRules.filter(r => r.policy.allow === true);
++  if (allowRules.length > 0) {
++    // Check if any allowed rule requires confirmation
++    const needsConfirm = allowRules.some(r => r.policy.require_confirm === true);
++    
++    if (needsConfirm && !ctx.confirmed) {
++      return {
++        ok: false,
++        need_confirm: true,
++        reason: 'need_confirm',
++        details: { 
++          policies: allowRules.map(r => r.policy.description),
++          hint: 'User must explicitly confirm this action'
++        }
++      };
++    }
++    
++    // All checks passed - allow
++    return { ok: true };
++  }
++  
++  // Step 3: No matching rules - default deny
++  return {
++    ok: false,
++    reason: 'default_deny',
++    details: { message: 'No policy explicitly allowed this action' }
++  };
+ }
+ 
+ /**
+- * Check if all policy conditions match the context
+- * Returns {match: true} if all conditions pass, {match: false, reason, details} otherwise
++ * Check if ALL specified policy conditions match the context
++ * A rule matches only if ALL its specified attributes match (AND logic)
++ * 
+  * @private
++ * @param {Object} policy - Policy rule
++ * @param {Object} ctx - Request context
++ * @returns {boolean} True if all specified conditions match
+  */
+-function checkPolicyConditions(policy, ctx) {
+-  // 1) Role check
++function allConditionsMatch(policy, ctx) {
++  // Role check (if specified)
+   if (policy.roles && policy.roles.length > 0) {
+     if (!policy.roles.includes(ctx.role)) {
+-      return { 
+-        match: false, 
+-        reason: 'role_denied',
+-        details: { required: policy.roles, actual: ctx.role }
+-      };
++      return false;
+     }
+   }
+   
+-  // 2) Actor check (exact match)
++  // Actor check (if specified)
+   if (policy.actors && policy.actors.length > 0) {
+     if (!policy.actors.includes(ctx.actor)) {
+-      return { 
+-        match: false, 
+-        reason: 'actor_denied',
+-        details: { allowed: policy.actors, actual: ctx.actor }
+-      };
++      return false;
+     }
+   }
+   
+-  // 3) Instance check
++  // Instance check (if specified)
+   if (policy.instances && policy.instances.length > 0) {
+     if (!policy.instances.includes(ctx.instanceId)) {
+-      return { 
+-        match: false, 
+-        reason: 'instance_denied',
+-        details: { allowed: policy.instances, actual: ctx.instanceId }
+-      };
++      return false;
+     }
+   }
+   
+-  // 4) Capability check (supports wildcards: "lights.*", "*.set")
++  // Capability check with glob matching (if specified)
+   if (policy.capabilities && policy.capabilities.length > 0) {
+     const capMatch = policy.capabilities.some(pattern => {
+-      return matchCapabilityPattern(ctx.capability, pattern);
++      return matchGlob(ctx.capability, pattern);
+     });
+     
+     if (!capMatch) {
+-      return { 
+-        match: false, 
+-        reason: 'capability_denied',
+-        details: { allowed: policy.capabilities, actual: ctx.capability }
+-      };
++      return false;
+     }
+   }
+   
+-  // 5) IP/CIDR check
++  // IP/CIDR check (if specified)
+   if (policy.ip_cidr && policy.ip_cidr.length > 0) {
+     try {
+       const clientAddr = ipaddr.process(ctx.ip);
+       const ipMatch = policy.ip_cidr.some(cidr => {
+         const [network, prefixLen] = cidr.split('/');
+         const netAddr = ipaddr.process(network);
+         return clientAddr.match(netAddr, parseInt(prefixLen, 10));
+       });
+       
+       if (!ipMatch) {
+-        return { 
+-          match: false, 
+-          reason: 'ip_denied',
+-          details: { allowed: policy.ip_cidr, actual: ctx.ip }
+-        };
++        return false;
+       }
+     } catch (err) {
+-      console.error('[abac] IP parsing failed:', err.message, ctx.ip);
+-      return { 
+-        match: false, 
+-        reason: 'ip_invalid',
+-        details: { error: err.message, ip: ctx.ip }
+-      };
++      return false; // Invalid IP = no match
+     }
+   }
+   
+-  // 6) Time window check (optional)
++  // Time window check (if specified)
+   if (policy.time) {
+     const now = ctx.now || new Date();
+-    const timeOk = checkTimeWindow(now, policy.time);
++    const timeOk = isInTimeWindow(now, policy.time);
+     
+     if (!timeOk) {
+-      return { 
+-        match: false, 
+-        reason: 'time_denied',
+-        details: { 
+-          window: policy.time, 
+-          current: now.toISOString().substring(11, 16) // HH:MM
+-        }
+-      };
++      return false;
+     }
+   }
+   
+-  // All conditions passed
+-  return { match: true };
++  // All specified conditions matched
++  return true;
+ }
+ 
+ /**
+- * Match capability ID against pattern
++ * Match capability ID against glob pattern
+  * Supports:
+  * - Exact: "lights.set"
+  * - Wildcard all: "*"
+  * - Prefix with dot: "lights.*" (matches lights.get, lights.set)
+  * - Prefix without dot: "net_*" (matches net_list, net_block, etc.)
+  * - Suffix: "*.set" (matches lights.set, wifi.set)
++ * 
++ * @private
+  */
+-function matchCapabilityPattern(capabilityId, pattern) {
++function matchGlob(capabilityId, pattern) {
+   if (pattern === '*') return true;
+   if (pattern === capabilityId) return true;
+   
+-  // Prefix with dot: "lights.*"
++  // Prefix wildcard with dot: "lights.*"
+   if (pattern.endsWith('.*')) {
+     const prefix = pattern.slice(0, -2);
+     return capabilityId.startsWith(prefix + '.');
+   }
+   
+-  // Prefix without dot: "net_*"
++  // Prefix wildcard without dot: "net_*"
+   if (pattern.endsWith('*') && !pattern.endsWith('.*')) {
+     const prefix = pattern.slice(0, -1);
+     return capabilityId.startsWith(prefix);
+   }
+   
+-  // Suffix: "*.set"
++  // Suffix wildcard: "*.set"
+   if (pattern.startsWith('*.')) {
+     const suffix = pattern.slice(2);
+     return capabilityId.endsWith('.' + suffix);
+   }
+   
+   return false;
+ }
+ 
+ /**
+  * Check if current time is within allowed window
++ * 
++ * @private
+  * @param {Date} now - Current time
+  * @param {Object} window - {from: "08:00", to: "22:00"}
+  * @returns {boolean}
+  */
+-function checkTimeWindow(now, window) {
++function isInTimeWindow(now, window) {
+   if (!window.from || !window.to) return true;
+   
+   const currentMinutes = now.getHours() * 60 + now.getMinutes();
+   const [fromH, fromM] = window.from.split(':').map(Number);
+   const [toH, toM] = window.to.split(':').map(Number);
+   
+   const fromMinutes = fromH * 60 + fromM;
+   const toMinutes = toH * 60 + toM;
+   
+   // Handle overnight windows (e.g., 22:00 - 06:00)
+   if (toMinutes < fromMinutes) {
+     return currentMinutes >= fromMinutes || currentMinutes <= toMinutes;
+   }
+   
+   return currentMinutes >= fromMinutes && currentMinutes <= toMinutes;
+ }
+
+--- src/core/exec/dispatcher.mjs (ORIGINAL)
++++ src/core/exec/dispatcher.mjs (ADD: confirmed parameter + need_confirm handling)
+@@ -21,6 +21,7 @@
+  * @property {string} [actor] - User ID
+  * @property {string} [role] - User role
+  * @property {string} [ip] - Client IP
++ * @property {boolean} [confirmed] - User confirmed action (for require_confirm)
+  * @property {string} [correlationId] - Request correlation ID
+  */
+ 
+@@ -43,7 +44,7 @@
+   getKey
+ } from '../resilience/circuit.mjs';
+ import { evalPolicies } from '../policy/abac.mjs';
+-import { incCircuitOpen, incPolicyDenied } from '../telemetry/metrics.mjs';
++import { incCircuitOpen, incPolicyDenied, incNeedConfirm } from '../telemetry/metrics.mjs';
+ import { runAdapter, configurePool } from './worker-runner.mjs';
+ import { Errors } from '../errors/app-error.mjs';
+ import { getCapability, listCapabilities } from '../plugins/registry.mjs';
+@@ -296,6 +297,7 @@
+  * @param {string} [opts.actor] - User actor (for ABAC)
+  * @param {string} [opts.role] - User role (for ABAC)
+  * @param {string} [opts.ip] - Client IP address (for ABAC)
++ * @param {boolean} [opts.confirmed] - User confirmed action (for require_confirm)
+  * @param {string} [opts.correlationId] - Request correlation ID
+  * @param {boolean} [opts._internal] - Internal call (skip ABAC)
+  * @param {any} globalCfg - Global config
+@@ -315,6 +317,7 @@
+   const actor = opts.actor;
+   const role = opts.role;
+   const ip = opts.ip;
++  const confirmed = opts.confirmed === true;
+   const _internal = opts._internal === true;
+   const correlationId = opts.correlationId;
+ 
+@@ -348,18 +351,30 @@
+       role: role || 'guest',
+       instanceId: instance,
+       capability: capability || op, // fallback to op if no capability
+       ip: ip || '0.0.0.0',
++      confirmed: confirmed,
+       now: new Date()
+     };
+     
+     const policyResult = evalPolicies(globalCfg.policies, policyCtx);
++    
++    // Handle need_confirm obligation
++    if (policyResult.need_confirm) {
++      const capabilityStr = /** @type {string} */ (policyCtx.capability || op);
++      incNeedConfirm(role || 'unknown', capabilityStr);
++      throw Errors.NeedConfirmation(capabilityStr, policyResult.details);
++    }
++    
++    // Handle policy denial
+     if (!policyResult.ok) {
+-      console.warn('[dispatcher] Policy denied:', policyResult);
+       const capabilityStr = /** @type {string} */ (policyCtx.capability || op);
+       incPolicyDenied(role || 'unknown', capabilityStr, policyResult.reason || 'denied');
+-      const details = /** @type {any} */ (policyResult).details;
+-      throw Errors.PolicyDenied(policyResult.reason, details);
++      throw Errors.PolicyDenied(capabilityStr, policyResult.reason, policyResult.details);
+     }
+   }
+
+--- src/core/telemetry/metrics.mjs (ORIGINAL)
++++ src/core/telemetry/metrics.mjs (ADD: need_confirm counter + helper)
+@@ -277,7 +277,13 @@
+     'assistant_policy_denied_total',
+     'Total number of requests denied by ABAC policies',
+     ['role', 'capability', 'reason']
+-  )
++  ),
++  
++  // ABAC confirmation required
++  needConfirm: new Counter(
++    'assistant_need_confirm_total',
++    'Total number of requests requiring user confirmation',
++    ['role', 'capability']
++  )
+ };
+ 
+ // Export singleton registry for direct access
+@@ -329,3 +335,12 @@
+ export function incPolicyDenied(role, capability, reason) {
+   metrics.policyDenied.inc({ role, capability, reason });
+ }
++
++/**
++ * Increment need confirmation counter
++ * @param {string} role - User role
++ * @param {string} capability - Requested capability
++ */
++export function incNeedConfirm(role, capability) {
++  metrics.needConfirm.inc({ role, capability });
++}
+
+--- src/core/errors/app-error.mjs (ORIGINAL)
++++ src/core/errors/app-error.mjs (ADD: NeedConfirmation error)
+@@ -45,6 +45,14 @@
+     return new AppError('PolicyDenied', message, 403, details);
+   },
+   
++  /**
++   * User must confirm action (require_confirm obligation)
++   */
++  NeedConfirmation(capability, details) {
++    const message = `Action requires user confirmation: ${capability}`;
++    return new AppError('NeedConfirmation', message, 403, details);
++  },
++  
+   /**
+    * Operation not allowed by plugin config
+    */
+
+--- README.md (ORIGINAL)
++++ README.md (ADD: Authorization model section)
+@@ -88,6 +88,36 @@
+ 
+ ---
+ 
++## 🔒 Authorization Model
++
++**Enforcement Point:** `dispatcher.mjs` performs ABAC policy checks **before** execution.
++
++**Evaluation Logic (DENY > ALLOW > default-deny):**
++
++1. **DENY rules win:** If ANY matching rule has `deny: true` → request is rejected
++2. **ALLOW rules:** If ANY matching rule has `allow: true`:
++   - If rule has `require_confirm: true` and request lacks `confirmed: true` → return `need_confirm` error
++   - Otherwise → request is allowed
++3. **Default deny:** If no rules match → request is denied
++
++**Policy Matching:** A rule "matches" only if ALL specified attributes match (role ∈ roles, capability matches glob, IP in CIDR, time in window).
++
++**Confirmation Flow:**
++```yaml
++policies:
++  - allow: true
++    roles: ["admin"]
++    capabilities: ["wifi.set", "firewall.*"]
++    require_confirm: true  # Forces UI confirmation dialog
++```
++
++Client must retry with `confirmed: true`:
++```json
++{"action": "execute", "capability": "wifi.set", "args": {...}, "confirmed": true}
++```
++
++**Metrics:** `assistant_policy_denied_total{role,capability,reason}`, `assistant_need_confirm_total{role,capability}`
++
+ ## 🏗️ Architecture
+ 
+ ### Request Flow

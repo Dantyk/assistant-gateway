@@ -20,6 +20,7 @@
  * @property {string} [actor] - User ID
  * @property {string} [role] - User role
  * @property {string} [ip] - Client IP
+ * @property {boolean} [confirmed] - User confirmed action (for require_confirm)
  * @property {string} [correlationId] - Request correlation ID
  */
 
@@ -39,7 +40,7 @@ import {
   getKey
 } from '../resilience/circuit.mjs';
 import { evalPolicies } from '../policy/abac.mjs';
-import { incCircuitOpen, incPolicyDenied } from '../telemetry/metrics.mjs';
+import { incCircuitOpen, incPolicyDenied, incNeedConfirm } from '../telemetry/metrics.mjs';
 import { runAdapter, configurePool } from './worker-runner.mjs';
 import { Errors } from '../errors/app-error.mjs';
 import { getCapability, listCapabilities } from '../plugins/registry.mjs';
@@ -316,7 +317,7 @@ export async function dispatchToolCall(args, globalCfg) {
  * @returns {Promise<any>}
  */
 async function _dispatchToolCall(args, globalCfg) {
-  const { plugin, instance, op, args: opArgs, actor, role, ip, capability, correlationId, _internal } = args || {};
+  const { plugin, instance, op, args: opArgs, actor, role, ip, capability, correlationId, confirmed, _internal } = args || {};
   
   if (!plugin || !instance || !op) {
     throw Errors.BadRequest('Missing required fields: plugin, instance, op');
@@ -353,16 +354,24 @@ async function _dispatchToolCall(args, globalCfg) {
       instanceId: instance,
       capability: capability || op, // fallback to op if no capability
       ip: ip || '0.0.0.0',
+      confirmed: confirmed === true,
       now: new Date()
     };
     
     const policyResult = evalPolicies(globalCfg.policies, policyCtx);
+    
+    // Handle need_confirm obligation
+    if (policyResult.need_confirm) {
+      const capabilityStr = /** @type {string} */ (policyCtx.capability || op);
+      incNeedConfirm(role || 'unknown', capabilityStr);
+      throw Errors.NeedConfirmation(capabilityStr, policyResult.details);
+    }
+    
+    // Handle policy denial
     if (!policyResult.ok) {
-      console.warn('[dispatcher] Policy denied:', policyResult);
       const capabilityStr = /** @type {string} */ (policyCtx.capability || op);
       incPolicyDenied(role || 'unknown', capabilityStr, policyResult.reason || 'denied');
-      const details = /** @type {any} */ (policyResult).details;
-      throw Errors.PolicyDenied(policyResult.reason, details);
+      throw Errors.PolicyDenied(capabilityStr, policyResult.reason, policyResult.details);
     }
   }
 

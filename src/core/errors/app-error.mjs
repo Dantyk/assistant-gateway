@@ -109,12 +109,24 @@ export const Errors = {
   /**
    * Policy denied
    */
-  PolicyDenied(reason, details = {}) {
-    return new AppError('ERR_POLICY_DENIED', `Policy denied: ${reason}`, {
+  PolicyDenied(capability, reason, details = {}) {
+    return new AppError('ERR_POLICY_DENIED', `Policy denied for ${capability}: ${reason}`, {
       category: 'auth',
       httpStatus: 403,
       retryable: false,
-      details: { reason, ...details },
+      details: { capability, reason, ...details },
+    });
+  },
+  
+  /**
+   * User must confirm action (require_confirm obligation)
+   */
+  NeedConfirmation(capability, details = {}) {
+    return new AppError('ERR_NEED_CONFIRMATION', `Action requires user confirmation: ${capability}`, {
+      category: 'auth',
+      httpStatus: 403,
+      retryable: false,
+      details: { capability, ...details },
     });
   },
   
