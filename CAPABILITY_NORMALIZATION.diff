@@ -1,0 +1,675 @@
+diff --git a/README.md b/README.md
+index 657b799..7ad1df7 100644
+--- a/README.md
++++ b/README.md
+@@ -190,6 +190,65 @@ Client must retry with `confirmed: true`:
+ 
+ ---
+ 
++## 🔤 Capability Naming Convention
++
++**Target format:** `plugin.resource.action`
++
++All capability identifiers should follow this 3-part dotted naming scheme:
++- **plugin**: Plugin/adapter name (e.g., `openhab`, `openwrt`, `notes`)
++- **resource**: Resource type (e.g., `lights`, `wifi`, `note`)
++- **action**: Operation (e.g., `get`, `set`, `list`, `delete`)
++
++**Examples:**
++- ✅ `openhab.lights.set`
++- ✅ `openwrt.wifi.password`
++- ✅ `notes.note.search`
++- ❌ `lights.set` (missing plugin)
++- ❌ `wifi_password` (underscores, missing structure)
++- ❌ `net_list` (underscores instead of dots)
++
++### Normalization Workflow
++
++**1. Find non-standard capabilities:**
++```bash
++npm run caps:find
++```
++This scans the repository and generates `tmp/capability-report.json` with all capability-like strings found in code, configs, and manifests.
++
++**2. Create mapping file:**
++
++Create `capability-map.json` in project root:
++```json
++{
++  "wifi.password": "openwrt.wifi.password",
++  "lights.set": "openhab.lights.set",
++  "net_list": "openwrt.network.list",
++  "note_search": "notes.note.search"
++}
++```
++
++**3. Preview changes (dry-run):**
++```bash
++npm run caps:apply
++```
++
++**4. Apply changes:**
++```bash
++npm run caps:apply -- --apply
++```
++
++**5. Manual updates required:**
++
++After running `caps:apply`, you **must** also update:
++- **`config/security.yaml`** - ABAC policies (capabilities arrays, glob patterns)
++- **Plugin manifests** - `plugin.manifest.json` (capabilities[].name)
++- **ACL role configs** - If using capability-based ACLs
++- **Test fixtures** - Mock data with hardcoded capabilities
++
++**ESLint guard:** The linter warns on string literals that look like capabilities but don't match `plugin.resource.action` format. Run `npm run lint` after normalization to catch stragglers.
++
++---
++
+ ## 🏗️ Architecture
+ 
+ **2-layer hierarchy:**
+diff --git a/eslint.config.mjs b/eslint.config.mjs
+index b2afa36..e135f4e 100644
+--- a/eslint.config.mjs
++++ b/eslint.config.mjs
+@@ -5,6 +5,7 @@
+ 
+ import js from '@eslint/js';
+ import globals from 'globals';
++import regexpPlugin from 'eslint-plugin-regexp';
+ 
+ export default [
+   // Ignore patterns (replaces .eslintignore)
+@@ -23,6 +24,9 @@ export default [
+   // Base config for all JS/MJS files (Node.js)
+   {
+     files: ['**/*.js', '**/*.mjs'],
++    plugins: {
++      regexp: regexpPlugin
++    },
+     languageOptions: {
+       ecmaVersion: 2022,
+       sourceType: 'module',
+@@ -52,7 +56,17 @@ export default [
+       
+       // Async/await
+       'require-await': 'off',  // Too noisy, allow async without await
+-      'no-async-promise-executor': 'warn'
++      'no-async-promise-executor': 'warn',
++      
++      // Capability naming convention guard
++      // Warn on strings that look like capabilities but don't follow plugin.resource.action format
++      'no-restricted-syntax': [
++        'warn',
++        {
++          selector: 'Literal[value=/^[a-z0-9._*-]{3,50}$/]:not([value=/^[a-z0-9]+\\.[a-z0-9]+\\.[a-z0-9]+$/])',
++          message: 'Capability identifiers should follow plugin.resource.action format (lowercase, dots only). Use npm run caps:find to discover non-standard capabilities.'
++        }
++      ]
+     }
+   },
+ 
+diff --git a/package.json b/package.json
+index c4a5906..6117954 100644
+--- a/package.json
++++ b/package.json
+@@ -16,7 +16,9 @@
+     "lint": "eslint . --ext .mjs,.js",
+     "validate:config": "node scripts/validate-configs.mjs",
+     "check:legacy": "node scripts/check-legacy-config.mjs",
+-    "vectors:rebuild": "node src/cli/vectors-rebuild.mjs"
++    "vectors:rebuild": "node src/cli/vectors-rebuild.mjs",
++    "caps:find": "node scripts/find-capabilities.mjs",
++    "caps:apply": "node scripts/apply-capability-map.mjs capability-map.json"
+   },
+   "dependencies": {
+     "@opentelemetry/api": "^1.7.0",
+@@ -43,6 +45,7 @@
+     "@eslint/js": "^9.0.0",
+     "ajv-cli": "^0.6.0",
+     "eslint": "^9.0.0",
++    "eslint-plugin-regexp": "^2.6.0",
+     "globals": "^15.0.0",
+     "openapi-typescript": "^6.7.0"
+   },
+diff --git a/scripts/apply-capability-map.mjs b/scripts/apply-capability-map.mjs
+new file mode 100644
+index 0000000..7c8d2f0
+--- /dev/null
++++ b/scripts/apply-capability-map.mjs
+@@ -0,0 +1,233 @@
++#!/usr/bin/env node
++/**
++ * Apply capability mapping - safe text replacement across codebase
++ * 
++ * Reads capability-map.json and replaces old capability names with new ones.
++ * 
++ * Safety:
++ * - Dry-run mode by default (use --apply to actually write files)
++ * - Excludes node_modules, dist, build, .git
++ * - Only touches .mjs, .js, .json, .yaml, .yml files
++ * - Preserves formatting (no reformatting)
++ * - Reports what would change
++ * 
++ * Usage: 
++ *   npm run caps:apply                 # Dry-run (default)
++ *   npm run caps:apply -- --apply       # Actually apply changes
++ *   node scripts/apply-capability-map.mjs custom-map.json --apply
++ */
++
++import fs from 'node:fs';
++import path from 'node:path';
++import { fileURLToPath } from 'node:url';
++
++const __dirname = path.dirname(fileURLToPath(import.meta.url));
++const ROOT = path.resolve(__dirname, '..');
++
++// Parse args
++const args = process.argv.slice(2);
++const mapFile = args.find(a => !a.startsWith('--')) || 'capability-map.json';
++const shouldApply = args.includes('--apply');
++
++// Directories to process
++const TARGET_DIRS = ['src', 'config', 'plugins-local', 'openapi', 'test', 'prompts'];
++
++// Patterns to exclude
++const EXCLUDE_PATTERNS = [
++  /node_modules/,
++  /dist/,
++  /build/,
++  /\.git/,
++  /vectors\.db/,
++  /\.db$/,
++  /data\//,
++  /secrets\//,
++  /models\//,
++  /tmp\//
++];
++
++// File extensions to process
++const EXTENSIONS = ['.mjs', '.js', '.json', '.yaml', '.yml', '.md'];
++
++/**
++ * Check if path should be excluded
++ */
++function shouldExclude(filePath) {
++  const rel = path.relative(ROOT, filePath);
++  return EXCLUDE_PATTERNS.some(p => p.test(rel));
++}
++
++/**
++ * Recursively find all files with target extensions
++ */
++function findFiles(dir, results = []) {
++  if (!fs.existsSync(dir)) return results;
++  
++  const entries = fs.readdirSync(dir, { withFileTypes: true });
++  
++  for (const entry of entries) {
++    const fullPath = path.join(dir, entry.name);
++    
++    if (shouldExclude(fullPath)) continue;
++    
++    if (entry.isDirectory()) {
++      findFiles(fullPath, results);
++    } else if (entry.isFile()) {
++      const ext = path.extname(entry.name);
++      if (EXTENSIONS.includes(ext)) {
++        results.push(fullPath);
++      }
++    }
++  }
++  
++  return results;
++}
++
++/**
++ * Apply mapping to file content
++ * Returns { modified: boolean, newContent: string, replacements: number }
++ */
++function applyMapping(content, mapping) {
++  let newContent = content;
++  let totalReplacements = 0;
++  
++  for (const [oldCap, newCap] of Object.entries(mapping)) {
++    // Escape special regex chars in old capability
++    const escaped = oldCap.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
++    
++    // Match with word boundaries and quotes
++    // This matches: "oldCap", 'oldCap', and standalone oldCap in YAML/JSON
++    const patterns = [
++      new RegExp(`"${escaped}"`, 'g'),          // Double quotes
++      new RegExp(`'${escaped}'`, 'g'),          // Single quotes
++      new RegExp(`([\\s:])(${escaped})([\\s,\\]])`, 'g')  // YAML/JSON unquoted
++    ];
++    
++    for (const pattern of patterns) {
++      const before = newContent;
++      
++      if (pattern.source.includes('([\\s:]')) {
++        // Pattern with capture groups (YAML unquoted)
++        newContent = newContent.replace(pattern, `$1${newCap}$3`);
++      } else {
++        // Simple quoted patterns
++        const quote = pattern.source.includes('"') ? '"' : "'";
++        newContent = newContent.replace(pattern, `${quote}${newCap}${quote}`);
++      }
++      
++      // Count replacements
++      const matches = before.match(pattern);
++      if (matches) {
++        totalReplacements += matches.length;
++      }
++    }
++  }
++  
++  return {
++    modified: newContent !== content,
++    newContent,
++    replacements: totalReplacements
++  };
++}
++
++/**
++ * Main application logic
++ */
++async function apply() {
++  console.log('🔧 Capability Mapping Tool\n');
++  
++  // Load mapping file
++  const mapPath = path.isAbsolute(mapFile) ? mapFile : path.join(ROOT, mapFile);
++  
++  if (!fs.existsSync(mapPath)) {
++    console.error(`❌ Mapping file not found: ${mapFile}`);
++    console.error(`\nCreate ${mapFile} with format:`);
++    console.error(`{`);
++    console.error(`  "old_capability": "plugin.resource.action",`);
++    console.error(`  "another.old": "plugin.resource.action"`);
++    console.error(`}\n`);
++    process.exit(1);
++  }
++  
++  let mapping;
++  try {
++    mapping = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
++  } catch (err) {
++    console.error(`❌ Invalid JSON in ${mapFile}:`, err.message);
++    process.exit(1);
++  }
++  
++  console.log(`📋 Loaded ${Object.keys(mapping).length} mappings from ${mapFile}`);
++  console.log(`🔍 Mode: ${shouldApply ? 'APPLY (writing files)' : 'DRY-RUN (preview only)'}\n`);
++  
++  // Find all target files
++  const allFiles = [];
++  for (const dir of TARGET_DIRS) {
++    const fullDir = path.join(ROOT, dir);
++    findFiles(fullDir, allFiles);
++  }
++  
++  console.log(`📁 Processing ${allFiles.length} files...\n`);
++  
++  // Process files
++  const stats = {
++    total: allFiles.length,
++    modified: 0,
++    unchanged: 0,
++    errors: 0,
++    totalReplacements: 0
++  };
++  
++  const changedFiles = [];
++  
++  for (const file of allFiles) {
++    try {
++      const content = fs.readFileSync(file, 'utf8');
++      const result = applyMapping(content, mapping);
++      
++      if (result.modified) {
++        stats.modified++;
++        stats.totalReplacements += result.replacements;
++        
++        const relPath = path.relative(ROOT, file).replace(/\\/g, '/');
++        changedFiles.push({ path: relPath, replacements: result.replacements });
++        
++        if (shouldApply) {
++          fs.writeFileSync(file, result.newContent, 'utf8');
++        }
++      } else {
++        stats.unchanged++;
++      }
++    } catch (err) {
++      stats.errors++;
++      console.error(`❌ Error processing ${file}: ${err.message}`);
++    }
++  }
++  
++  // Print summary
++  console.log('\n' + '═'.repeat(60));
++  console.log('📊 SUMMARY');
++  console.log('═'.repeat(60));
++  console.log(`Total files:        ${stats.total}`);
++  console.log(`Modified:           ${stats.modified} (${stats.totalReplacements} replacements)`);
++  console.log(`Unchanged:          ${stats.unchanged}`);
++  console.log(`Errors:             ${stats.errors}`);
++  console.log('═'.repeat(60) + '\n');
++  
++  if (changedFiles.length > 0) {
++    console.log('📝 Changed files:');
++    for (const file of changedFiles.slice(0, 20)) {
++      console.log(`   ${file.path} (${file.replacements} replacements)`);
++    }
++    
++    if (changedFiles.length > 20) {
++      console.log(`   ... and ${changedFiles.length - 20} more files\n`);
++    }
++  }
++  
++  if (!shouldApply && stats.modified > 0) {
++    console.log('\n⚠️  DRY-RUN mode: No files were modified.');
++    console.log('💡 Run with --apply flag to actually write changes:\n');
++    console.log(`   npm run caps:apply -- --apply\n`);
++  } else if (shouldApply && stats.modified > 0) {
++    console.log('\n✅ Changes applied successfully!');
++    console.log('\n⚠️  IMPORTANT: Update these manually:');
++    console.log('   - config/security.yaml (ABAC policies)');
++    console.log('   - Plugin manifests (capabilities arrays)');
++    console.log('   - Test fixtures and mock data\n');
++  } else {
++    console.log('\n✅ No changes needed - all capabilities already normalized!\n');
++  }
++}
++
++// Run
++apply().catch(err => {
++  console.error('❌ Fatal error:', err);
++  process.exit(1);
++});
+diff --git a/scripts/find-capabilities.mjs b/scripts/find-capabilities.mjs
+new file mode 100644
+index 0000000..c8f5a7d
+--- /dev/null
++++ b/scripts/find-capabilities.mjs
+@@ -0,0 +1,233 @@
++#!/usr/bin/env node
++/**
++ * Capability finder - scan repository for capability identifier candidates
++ * 
++ * Searches for strings matching capability patterns in:
++ * - Source code (.mjs, .js)
++ * - YAML configs (capabilities arrays)
++ * - Plugin manifests (plugin.manifest.json)
++ * - OpenAPI specs
++ * 
++ * Output: tmp/capability-report.json + stdout table
++ * 
++ * Usage: npm run caps:find
++ */
++
++import fs from 'node:fs';
++import path from 'node:path';
++import { fileURLToPath } from 'node:url';
++import yaml from 'js-yaml';
++
++const __dirname = path.dirname(fileURLToPath(import.meta.url));
++const ROOT = path.resolve(__dirname, '..');
++
++// Directories to scan
++const SCAN_DIRS = ['src', 'config', 'plugins-local', 'openapi', 'test'];
++
++// Patterns to exclude
++const EXCLUDE_PATTERNS = [
++  /node_modules/,
++  /dist/,
++  /build/,
++  /\.git/,
++  /vectors\.db/,
++  /\.db$/,
++  /data\//,
++  /secrets\//,
++  /models\//
++];
++
++// File extensions to scan
++const EXTENSIONS = ['.mjs', '.js', '.json', '.yaml', '.yml'];
++
++// Capability pattern heuristics
++const CAP_PATTERNS = {
++  // Quoted strings that look like capabilities
++  // Match: "lights.set", 'net_list', "wifi.password", "notes.*"
++  quoted: /"([a-z0-9._*-]+)"|'([a-z0-9._*-]+)'/g,
++  
++  // Unquoted in YAML (under capabilities:)
++  yaml: /^([a-z0-9._*-]+)$/
++};
++
++/**
++ * Check if path should be excluded
++ */
++function shouldExclude(filePath) {
++  const rel = path.relative(ROOT, filePath);
++  return EXCLUDE_PATTERNS.some(p => p.test(rel));
++}
++
++/**
++ * Recursively find all files with target extensions
++ */
++function findFiles(dir, results = []) {
++  if (!fs.existsSync(dir)) return results;
++  
++  const entries = fs.readdirSync(dir, { withFileTypes: true });
++  
++  for (const entry of entries) {
++    const fullPath = path.join(dir, entry.name);
++    
++    if (shouldExclude(fullPath)) continue;
++    
++    if (entry.isDirectory()) {
++      findFiles(fullPath, results);
++    } else if (entry.isFile()) {
++      const ext = path.extname(entry.name);
++      if (EXTENSIONS.includes(ext)) {
++        results.push(fullPath);
++      }
++    }
++  }
++  
++  return results;
++}
++
++/**
++ * Extract capability candidates from file content
++ */
++function extractCapabilities(filePath, content) {
++  const candidates = new Set();
++  const ext = path.extname(filePath);
++  
++  // YAML files - check for capabilities arrays
++  if (['.yaml', '.yml'].includes(ext)) {
++    try {
++      const doc = yaml.load(content);
++      findYamlCapabilities(doc, candidates);
++    } catch (err) {
++      // Skip invalid YAML
++    }
++  }
++  
++  // JSON files - check plugin.manifest.json format
++  if (ext === '.json' && filePath.includes('plugin.manifest.json')) {
++    try {
++      const manifest = JSON.parse(content);
++      if (manifest.capabilities && Array.isArray(manifest.capabilities)) {
++        for (const cap of manifest.capabilities) {
++          if (cap.name && typeof cap.name === 'string') {
++            candidates.add(cap.name);
++          }
++        }
++      }
++    } catch (err) {
++      // Skip invalid JSON
++    }
++  }
++  
++  // All files - extract quoted strings matching pattern
++  const quotedMatches = content.matchAll(CAP_PATTERNS.quoted);
++  for (const match of quotedMatches) {
++    const candidate = match[1] || match[2];
++    if (candidate && looksLikeCapability(candidate)) {
++      candidates.add(candidate);
++    }
++  }
++  
++  return Array.from(candidates);
++}
++
++/**
++ * Recursively find capabilities in YAML structure
++ */
++function findYamlCapabilities(obj, results) {
++  if (typeof obj !== 'object' || obj === null) return;
++  
++  // Check if this is a capabilities array
++  if (obj.capabilities && Array.isArray(obj.capabilities)) {
++    for (const cap of obj.capabilities) {
++      if (typeof cap === 'string' && looksLikeCapability(cap)) {
++        results.add(cap);
++      }
++    }
++  }
++  
++  // Recurse into nested objects/arrays
++  for (const value of Object.values(obj)) {
++    if (typeof value === 'object' && value !== null) {
++      findYamlCapabilities(value, results);
++    }
++  }
++}
++
++/**
++ * Heuristic to determine if string looks like a capability identifier
++ * 
++ * Criteria:
++ * - 3-50 chars
++ * - Lowercase alphanumeric with dots, underscores, wildcards, hyphens
++ * - Contains at least one dot or underscore (not just plain word)
++ * - Exclude common false positives (file extensions, URLs, etc.)
++ */
++function looksLikeCapability(str) {
++  if (!str || str.length < 3 || str.length > 50) return false;
++  
++  // Must match basic pattern
++  if (!/^[a-z0-9._*-]+$/.test(str)) return false;
++  
++  // Exclude common false positives
++  const FALSE_POSITIVES = [
++    /^\d+\.\d+$/,              // Version numbers (1.0, 2.5)
++    /^https?:/,                // URLs
++    /^localhost/,              // Hostnames
++    /\.(com|org|net|io|json|yaml|yml|mjs|js)$/,  // Extensions/domains
++    /^www\./,                  // Web addresses
++    /^api\./,                  // API endpoints without resource
++    /^v\d+/,                   // Version prefixes (v1, v2)
++    /node_modules/,            // Package paths
++    /package\.json/,
++    /README\.md/
++  ];
++  
++  if (FALSE_POSITIVES.some(p => p.test(str))) return false;
++  
++  // Must contain structure indicator (dot or underscore)
++  if (!/[._]/.test(str)) return false;
++  
++  return true;
++}
++
++/**
++ * Main scanner
++ */
++async function scan() {
++  console.log('🔍 Scanning repository for capability identifiers...\n');
++  
++  const allCandidates = new Map(); // candidate -> [locations]
++  
++  // Scan target directories
++  for (const dir of SCAN_DIRS) {
++    const fullDir = path.join(ROOT, dir);
++    const files = findFiles(fullDir);
++    
++    console.log(`📁 Scanning ${dir}/ (${files.length} files)`);
++    
++    for (const file of files) {
++      const content = fs.readFileSync(file, 'utf8');
++      const caps = extractCapabilities(file, content);
++      
++      for (const cap of caps) {
++        if (!allCandidates.has(cap)) {
++          allCandidates.set(cap, []);
++        }
++        const relPath = path.relative(ROOT, file).replace(/\\/g, '/');
++        allCandidates.get(cap).push(relPath);
++      }
++    }
++  }
++  
++  // Sort by frequency (most used first)
++  const sorted = Array.from(allCandidates.entries())
++    .map(([cap, locations]) => ({
++      capability: cap,
++      count: locations.length,
++      locations: [...new Set(locations)] // Deduplicate
++    }))
++    .sort((a, b) => b.count - a.count);
++  
++  // Write JSON report
++  const tmpDir = path.join(ROOT, 'tmp');
++  if (!fs.existsSync(tmpDir)) {
++    fs.mkdirSync(tmpDir, { recursive: true });
++  }
++  
++  const reportPath = path.join(tmpDir, 'capability-report.json');
++  fs.writeFileSync(reportPath, JSON.stringify({
++    generated: new Date().toISOString(),
++    total_unique: sorted.length,
++    capabilities: sorted
++  }, null, 2));
++  
++  console.log(`\n✅ Found ${sorted.length} unique capability candidates\n`);
++  
++  // Print table
++  console.log('┌─────────────────────────────────────────┬───────┐');
++  console.log('│ Capability                              │ Count │');
++  console.log('├─────────────────────────────────────────┼───────┤');
++  
++  for (const item of sorted.slice(0, 50)) { // Top 50
++    const cap = item.capability.padEnd(39);
++    const count = String(item.count).padStart(5);
++    console.log(`│ ${cap} │ ${count} │`);
++  }
++  
++  if (sorted.length > 50) {
++    console.log(`│ ... (${sorted.length - 50} more)                              │       │`);
++  }
++  
++  console.log('└─────────────────────────────────────────┴───────┘\n');
++  
++  console.log(`📄 Full report saved to: tmp/capability-report.json`);
++  console.log(`\n💡 Next steps:`);
++  console.log(`   1. Review the report and identify capabilities to normalize`);
++  console.log(`   2. Create capability-map.json with { "old": "plugin.resource.action" }`);
++  console.log(`   3. Run: npm run caps:apply\n`);
++}
++
++// Run
++scan().catch(err => {
++  console.error('❌ Error:', err);
++  process.exit(1);
++});
+diff --git a/tmp/.gitkeep b/tmp/.gitkeep
+new file mode 100644
+index 0000000..9c558e3
+--- /dev/null
++++ b/tmp/.gitkeep
+@@ -0,0 +1,3 @@
++# Keep tmp/ directory for transient outputs
++# - capability-report.json (from npm run caps:find)
++# - Other temporary build artifacts

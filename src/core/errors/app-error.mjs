@@ -124,9 +124,9 @@ export const Errors = {
   NeedConfirmation(capability, details = {}) {
     return new AppError('ERR_NEED_CONFIRMATION', `Action requires user confirmation: ${capability}`, {
       category: 'auth',
-      httpStatus: 403,
+      httpStatus: 409, // 409 Conflict - requires confirmation to proceed
       retryable: false,
-      details: { capability, ...details },
+      details: { capability, need_confirm: true, ...details },
     });
   },
   

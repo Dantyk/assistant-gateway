@@ -1,0 +1,3 @@
+# Keep tmp/ directory for transient outputs
+# - capability-report.json (from npm run caps:find)
+# - Other temporary build artifacts

@@ -1,0 +1,257 @@
+diff --git a/README.md b/README.md
+index 657b799..11e60f7 100644
+--- a/README.md
++++ b/README.md
+@@ -188,6 +188,48 @@ Client must retry with `confirmed: true`:
+ - `assistant_policy_denied_total{role,capability,reason}`
+ - `assistant_need_confirm_total{role,capability}`
+ 
++### Two-Step Confirmation Flow
++
++Risky operations marked with `require_confirm: true` in ABAC policies trigger a two-step confirmation flow:
++
++**1. Initial request** (without confirmation):
++```bash
++curl -X POST http://localhost:7777/api/command \
++  -H "Content-Type: application/json" \
++  -d '{"input": "zmeň heslo na wifi"}'
++```
++
++**Response (HTTP 409 Conflict):**
++```json
++{
++  "ok": false,
++  "need_confirm": true,
++  "capability": "openwrt.wifi.password",
++  "reason": "need_confirm",
++  "message": "Action requires user confirmation: openwrt.wifi.password"
++}
++```
++
++**2. Retry with confirmation:**
++```bash
++curl -X POST http://localhost:7777/api/command \
++  -H "Content-Type: application/json" \
++  -d '{"input": "zmeň heslo na wifi", "confirmed": true}'
++```
++
++**Response (HTTP 200 OK):**
++```json
++{
++  "status": "completed",
++  "reply": "WiFi heslo zmenené."
++}
++```
++
++**UI Implementation:**
++- Display 409 error message to user
++- Show confirmation dialog ("Are you sure?")
++- On confirm → re-POST same request with `"confirmed": true`
++
+ ---
+ 
+ ## 🏗️ Architecture
+diff --git a/openapi/openapi.yaml b/openapi/openapi.yaml
+index 44ba699..461d5ed 100644
+--- a/openapi/openapi.yaml
++++ b/openapi/openapi.yaml
+@@ -68,6 +68,8 @@ paths:
+           $ref: '#/components/responses/BadRequest'
+         '403':
+           $ref: '#/components/responses/Forbidden'
++        '409':
++          $ref: '#/components/responses/NeedConfirmation'
+         '429':
+           $ref: '#/components/responses/RateLimitExceeded'
+         '500':
+@@ -188,6 +190,10 @@ components:
+           type: string
+           description: User profile for context and preferences
+           example: "smarthome"
++        confirmed:
++          type: boolean
++          description: Set to true to satisfy ABAC require_confirm rules. Required when retrying after 409 need_confirm response.
++          example: false
+ 
+     AssistantResponse:
+       type: object
+@@ -338,6 +344,45 @@ components:
+             error: "Policy denied: role_denied"
+             code: "ERR_POLICY_DENIED"
+ 
++    NeedConfirmation:
++      description: Confirmation required for risky operation
++      content:
++        application/json:
++          schema:
++            type: object
++            required: [ok, need_confirm, capability, reason]
++            properties:
++              ok:
++                type: boolean
++                enum: [false]
++                description: Always false for error responses
++              need_confirm:
++                type: boolean
++                enum: [true]
++                description: Indicates confirmation is required
++              capability:
++                type: string
++                description: Capability that requires confirmation
++                example: "openwrt.wifi.password"
++              reason:
++                type: string
++                enum: ["need_confirm"]
++                description: Error reason code
++              message:
++                type: string
++                description: Human-readable explanation
++                example: "This operation requires explicit confirmation"
++              details:
++                type: object
++                description: Additional context (e.g., policy hints)
++                additionalProperties: true
++          example:
++            ok: false
++            need_confirm: true
++            capability: "openwrt.wifi.password"
++            reason: "need_confirm"
++            message: "Changing WiFi password requires explicit confirmation"
++
+     NotFound:
+       description: Resource not found
+       content:
+diff --git a/src/core/errors/app-error.mjs b/src/core/errors/app-error.mjs
+index 488fd51..a105d9f 100644
+--- a/src/core/errors/app-error.mjs
++++ b/src/core/errors/app-error.mjs
+@@ -124,9 +124,9 @@ export const Errors = {
+   NeedConfirmation(capability, details = {}) {
+     return new AppError('ERR_NEED_CONFIRMATION', `Action requires user confirmation: ${capability}`, {
+       category: 'auth',
+-      httpStatus: 403,
++      httpStatus: 409, // 409 Conflict - requires confirmation to proceed
+       retryable: false,
+-      details: { capability, ...details },
++      details: { capability, need_confirm: true, ...details },
+     });
+   },
+   
+diff --git a/src/server.mjs b/src/server.mjs
+index 3efd9ec..59c1873 100644
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -351,14 +351,15 @@ function buildCallToolDef() {
+ // ───────────────────────────────────────────────────────────────────────────────
+ // Execute with profile stack (capability-based routing)
+ // ───────────────────────────────────────────────────────────────────────────────
+-async function runWithProfiles({ userInput, instances, profileStack, actor, role, ip }) {
++async function runWithProfiles({ userInput, instances, profileStack, actor, role, ip, confirmed }) {
+   logger.debug('Running with profiles', {
+     hasProfileStack: !!profileStack,
+     primaryProfile: profileStack?.primary?.id,
+     globalProfile: profileStack?.global?.id,
+     instances,
+     actor,
+-    role
++    role,
++    confirmed
+   });
+   
+   // Validation: profileStack is required
+@@ -447,11 +448,12 @@ async function runWithProfiles({ userInput, instances, profileStack, actor, role
+       
+       console.log(`  📞 call_tool(plugin="${args.plugin}", instance="${args.instance}", op="${args.op}", args=${JSON.stringify(args.args || {})})`);
+       
+-      // Inject actor context (role, ip) into tool call args
++      // Inject actor context (role, ip, confirmed) into tool call args
+       const argsWithContext = {
+         ...args,
+         actor: actor,
+         role: role,
++        confirmed: confirmed === true,
+         ip: ip
+       };
+ 
+@@ -626,8 +628,8 @@ Overlays are contextual prompt layers that auto-activate based on keywords and e
+ // ───────────────────────────────────────────────────────────────────────────────
+ // Orchestration: capability-based routing with profiles
+ // ───────────────────────────────────────────────────────────────────────────────
+-async function orchestrate(userInput, req) {
+-  logger.info('Orchestrate started', { input: redactUserInput(userInput) });
++async function orchestrate(userInput, req, confirmed = false) {
++  logger.info('Orchestrate started', { input: redactUserInput(userInput), confirmed });
+   
+   let actor = resolveActor(req);
+   logger.debug('Resolved actor', { actor });
+@@ -739,7 +741,8 @@ async function orchestrate(userInput, req) {
+           profileStack,
+           actor,
+           role,
+-          ip: req.ip
++          ip: req.ip,
++          confirmed
+         });
+         
+         logger.info('Request completed', { replyLength: reply?.length || 0 });
+@@ -802,7 +805,8 @@ async function orchestrate(userInput, req) {
+             profileStack,
+             actor,
+             role,
+-            ip: req.ip
++            ip: req.ip,
++            confirmed
+           });
+           
+           logger.info('Disambiguation auto-selected', { 
+@@ -833,6 +837,9 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
+     const input = req.body?.input;
+     if (!input || typeof input !== 'string') return res.status(400).json({ error: 'input.required' });
+     
++    // Extract confirmed flag from request body (boolean, defaults to false)
++    const confirmed = req.body?.confirmed === true;
++
+     // Log request info including user/role details
+     actor = req.headers['x-user-id'] 
+       || req.cookies?.user_id 
+@@ -848,10 +855,11 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
+       method: req.method,
+       actor,
+       ip: req.ip || req.socket?.remoteAddress || 'unknown',
+-      input_preview: redactUserInput(input).substring(0, 100)
++      input_preview: redactUserInput(input).substring(0, 100),
++      confirmed
+     });
+     
+-    const reply = await orchestrate(input, req);
++    const reply = await orchestrate(input, req, confirmed);
+     const durationMs = Date.now() - startTime;
+     
+     // Apply TTS audio hints if text contains technical content
+@@ -890,6 +898,26 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
+     // Track error
+     metrics.errors.inc({ type: e.name || 'UnknownError' });
+     
++    // Handle NeedConfirmation error (HTTP 409)
++    if (e.code === 'ERR_NEED_CONFIRMATION') {
++      logger.warn('Confirmation required', {
++        path: req.path,
++        method: req.method,
++        actor,
++        capability: e.details?.capability,
++        status: 409
++      });
++      
++      return res.status(409).json({
++        ok: false,
++        need_confirm: true,
++        capability: e.details?.capability,
++        reason: 'need_confirm',
++        message: e.message,
++        details: e.details
++      });
++    }
++    
+     logger.error('Request failed', {
+       path: req.path,
+       method: req.method,

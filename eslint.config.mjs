@@ -5,6 +5,7 @@
 
 import js from '@eslint/js';
 import globals from 'globals';
+import regexpPlugin from 'eslint-plugin-regexp';
 
 export default [
   // Ignore patterns (replaces .eslintignore)
@@ -23,6 +24,9 @@ export default [
   // Base config for all JS/MJS files (Node.js)
   {
     files: ['**/*.js', '**/*.mjs'],
+    plugins: {
+      regexp: regexpPlugin
+    },
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
@@ -52,7 +56,17 @@ export default [
       
       // Async/await
       'require-await': 'off',  // Too noisy, allow async without await
-      'no-async-promise-executor': 'warn'
+      'no-async-promise-executor': 'warn',
+      
+      // Capability naming convention guard
+      // Warn on strings that look like capabilities but don't follow plugin.resource.action format
+      'no-restricted-syntax': [
+        'warn',
+        {
+          selector: 'Literal[value=/^[a-z0-9._*-]{3,50}$/]:not([value=/^[a-z0-9]+\\.[a-z0-9]+\\.[a-z0-9]+$/])',
+          message: 'Capability identifiers should follow plugin.resource.action format (lowercase, dots only). Use npm run caps:find to discover non-standard capabilities.'
+        }
+      ]
     }
   },
 

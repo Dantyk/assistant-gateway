@@ -1,0 +1,653 @@
+diff --git a/README.md b/README.md
+index 657b799..727e057 100644
+--- a/README.md
++++ b/README.md
+@@ -188,6 +188,174 @@ Client must retry with `confirmed: true`:
+ - `assistant_policy_denied_total{role,capability,reason}`
+ - `assistant_need_confirm_total{role,capability}`
+ 
++### Two-Step Confirmation Flow
++
++Risky operations marked with `require_confirm: true` in ABAC policies trigger a two-step confirmation flow.
++
++#### Method 1: Convenience Endpoint (Recommended)
++
++**Step 1: Initial request** → Receive 409 with `requestId`:
++```bash
++curl -X POST http://localhost:7777/api/command \
++  -H "Content-Type: application/json" \
++  -d '{"input": "zmeň heslo na wifi"}'
++```
++
++**Response (HTTP 409 Conflict):**
++```json
++{
++  "ok": false,
++  "need_confirm": true,
++  "capability": "openwrt.wifi.password",
++  "requestId": "550e8400-e29b-41d4-a716-446655440000",
++  "reason": "need_confirm",
++  "message": "Action requires user confirmation: openwrt.wifi.password"
++}
++```
++
++**Step 2: Confirm via dedicated endpoint:**
++```bash
++curl -X POST http://localhost:7777/api/assistant/confirm \
++  -H "Content-Type: application/json" \
++  -d '{"requestId": "550e8400-e29b-41d4-a716-446655440000"}'
++```
++
++**Response (HTTP 200 OK):**
++```json
++{
++  "ok": true,
++  "status": "completed",
++  "capability": "openwrt.wifi.password",
++  "result": { "success": true }
++}
++```
++
++**Benefits:**
++- ✅ **Simpler client code** – just POST the `requestId`
++- ✅ **No need to store original input** – server caches it (2-minute TTL)
++- ✅ **Security built-in** – args sanitized, actor verified, no secrets stored
++
++#### Method 2: Manual Re-POST with `confirmed` flag
++
++**Step 1: Initial request** → Receive 409:
++```bash
++curl -X POST http://localhost:7777/api/command \
++  -H "Content-Type: application/json" \
++  -d '{"input": "zmeň heslo na wifi"}'
++```
++
++**Step 2: Retry same request with `confirmed: true`:**
++```bash
++curl -X POST http://localhost:7777/api/command \
++  -H "Content-Type: application/json" \
++  -d '{"input": "zmeň heslo na wifi", "confirmed": true}'
++```
++
++**When to use:** Legacy clients, or when you need to modify the request before confirming.
++
++#### UI Implementation (Method 1)
++
++```javascript
++// 1. Initial request
++const resp1 = await fetch('/api/command', {
++  method: 'POST',
++  headers: {'Content-Type': 'application/json'},
++  body: JSON.stringify({input: userInput})
++});
++
++// 2. Handle 409 → show dialog → confirm
++if (resp1.status === 409) {
++  const {capability, message, requestId} = await resp1.json();
++  
++  if (confirm(`${message}\n\nConfirm action?`)) {
++    const resp2 = await fetch('/api/assistant/confirm', {
++      method: 'POST',
++      headers: {'Content-Type': 'application/json'},
++      body: JSON.stringify({requestId})
++    });
++    
++    if (resp2.status === 404) {
++      alert('Confirmation expired (2min TTL). Please retry.');
++    } else if (resp2.ok) {
++      const result = await resp2.json();
++      console.log('Success:', result);
++    }
++  }
++}
++```
++
++#### Security Considerations
++
++**Pending Cache (Method 1):**
++- **TTL:** 2 minutes (hardcoded, requests expire automatically)
++- **Sanitization:** Sensitive args (`password`, `secret`, `token`, etc.) are redacted as `[REDACTED]`
++- **Actor binding:** `requestId` is tied to the actor who initiated it; different user → 403
++- **No secrets stored:** Original sensitive values are NOT cached; only metadata + sanitized args
++- **Garbage collection:** Expired entries auto-removed every 30 seconds
++
++**Best practices:**
++- Never pass raw passwords in `args` if you can avoid it (use indirect references like "rotate to stored value")
++- Method 1 is safer than Method 2 (client doesn't hold sensitive data during confirmation)
++
++---
++
++## 🔤 Capability Naming Convention
++
++**Target format:** `plugin.resource.action`
++
++All capability identifiers should follow this 3-part dotted naming scheme:
++- **plugin**: Plugin/adapter name (e.g., `openhab`, `openwrt`, `notes`)
++- **resource**: Resource type (e.g., `lights`, `wifi`, `note`)
++- **action**: Operation (e.g., `get`, `set`, `list`, `delete`)
++
++**Examples:**
++- ✅ `openhab.lights.set`
++- ✅ `openwrt.wifi.password`
++- ✅ `notes.note.search`
++- ❌ `lights.set` (missing plugin)
++- ❌ `wifi_password` (underscores, missing structure)
++- ❌ `net_list` (underscores instead of dots)
++
++### Normalization Workflow
++
++**1. Find non-standard capabilities:**
++```bash
++npm run caps:find
++```
++This scans the repository and generates `tmp/capability-report.json` with all capability-like strings found in code, configs, and manifests.
++
++**2. Create mapping file:**
++
++Create `capability-map.json` in project root:
++```json
++{
++  "wifi.password": "openwrt.wifi.password",
++  "lights.set": "openhab.lights.set",
++  "net_list": "openwrt.network.list",
++  "note_search": "notes.note.search"
++}
++```
++
++**3. Preview changes (dry-run):**
++```bash
++npm run caps:apply
++```
++
++**4. Apply changes:**
++```bash
++npm run caps:apply -- --apply
++```
++
++**5. Manual updates required:**
++
++After running `caps:apply`, you **must** also update:
++- **`config/security.yaml`** - ABAC policies (capabilities arrays, glob patterns)
++- **Plugin manifests** - `plugin.manifest.json` (capabilities[].name)
++- **ACL role configs** - If using capability-based ACLs
++- **Test fixtures** - Mock data with hardcoded capabilities
++
++**ESLint guard:** The linter warns on string literals that look like capabilities but don't match `plugin.resource.action` format. Run `npm run lint` after normalization to catch stragglers.
++
+ ---
+ 
+ ## 🏗️ Architecture
+diff --git a/openapi/openapi.yaml b/openapi/openapi.yaml
+index 44ba699..7721de9 100644
+--- a/openapi/openapi.yaml
++++ b/openapi/openapi.yaml
+@@ -68,11 +68,97 @@ paths:
+           $ref: '#/components/responses/BadRequest'
+         '403':
+           $ref: '#/components/responses/Forbidden'
++        '409':
++          $ref: '#/components/responses/NeedConfirmation'
+         '429':
+           $ref: '#/components/responses/RateLimitExceeded'
+         '500':
+           $ref: '#/components/responses/InternalError'
+ 
++  /api/assistant/confirm:
++    post:
++      summary: Confirm pending operation
++      operationId: confirmOperation
++      tags: [Assistant]
++      description: |
++        Two-step confirmation endpoint. After receiving a 409 NeedConfirmation response 
++        from /api/assistant, call this endpoint with the requestId to confirm and execute 
++        the operation.
++        
++        Security: requestId has a 2-minute TTL and is bound to the actor who initiated it.
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              type: object
++              required: [requestId]
++              properties:
++                requestId:
++                  type: string
++                  format: uuid
++                  description: Request ID from the 409 NeedConfirmation response
++                  example: "550e8400-e29b-41d4-a716-446655440000"
++      responses:
++        '200':
++          description: Operation confirmed and executed successfully
++          content:
++            application/json:
++              schema:
++                type: object
++                required: [ok, status, capability]
++                properties:
++                  ok:
++                    type: boolean
++                    enum: [true]
++                  status:
++                    type: string
++                    enum: [completed]
++                  capability:
++                    type: string
++                    description: The capability that was executed
++                    example: "openwrt.wifi.password"
++                  result:
++                    type: object
++                    description: Result from the operation
++                    additionalProperties: true
++        '400':
++          $ref: '#/components/responses/BadRequest'
++        '403':
++          description: Actor mismatch - confirmation belongs to different user
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  ok:
++                    type: boolean
++                    enum: [false]
++                  error:
++                    type: string
++                    enum: [actor_mismatch]
++                  message:
++                    type: string
++        '404':
++          description: Confirmation expired or not found
++          content:
++            application/json:
++              schema:
++                type: object
++                required: [ok, error, message]
++                properties:
++                  ok:
++                    type: boolean
++                    enum: [false]
++                  error:
++                    type: string
++                    enum: [expired]
++                  message:
++                    type: string
++                    example: "Confirmation request expired or not found. Please retry the original operation."
++        '500':
++          $ref: '#/components/responses/InternalError'
++
+   /api/jobs:
+     get:
+       summary: List background jobs
+@@ -188,6 +274,10 @@ components:
+           type: string
+           description: User profile for context and preferences
+           example: "smarthome"
++        confirmed:
++          type: boolean
++          description: Set to true to satisfy ABAC require_confirm rules. Required when retrying after 409 need_confirm response.
++          example: false
+ 
+     AssistantResponse:
+       type: object
+@@ -338,6 +428,51 @@ components:
+             error: "Policy denied: role_denied"
+             code: "ERR_POLICY_DENIED"
+ 
++    NeedConfirmation:
++      description: Confirmation required for risky operation
++      content:
++        application/json:
++          schema:
++            type: object
++            required: [ok, need_confirm, capability, requestId, reason]
++            properties:
++              ok:
++                type: boolean
++                enum: [false]
++                description: Always false for error responses
++              need_confirm:
++                type: boolean
++                enum: [true]
++                description: Indicates confirmation is required
++              capability:
++                type: string
++                description: Capability that requires confirmation
++                example: "openwrt.wifi.password"
++              requestId:
++                type: string
++                format: uuid
++                description: Unique request identifier for confirmation via POST /api/assistant/confirm
++                example: "550e8400-e29b-41d4-a716-446655440000"
++              reason:
++                type: string
++                enum: ["need_confirm"]
++                description: Error reason code
++              message:
++                type: string
++                description: Human-readable explanation
++                example: "This operation requires explicit confirmation"
++              details:
++                type: object
++                description: Additional context (e.g., policy hints, TTL)
++                additionalProperties: true
++          example:
++            ok: false
++            need_confirm: true
++            capability: "openwrt.wifi.password"
++            requestId: "550e8400-e29b-41d4-a716-446655440000"
++            reason: "need_confirm"
++            message: "Changing WiFi password requires explicit confirmation"
++
+     NotFound:
+       description: Resource not found
+       content:
+diff --git a/src/core/exec/dispatcher.mjs b/src/core/exec/dispatcher.mjs
+index 8b7a6ae..e1cce6f 100644
+--- a/src/core/exec/dispatcher.mjs
++++ b/src/core/exec/dispatcher.mjs
+@@ -44,6 +44,7 @@ import { incCircuitOpen, incPolicyDenied, incNeedConfirm } from '../telemetry/me
+ import { runAdapter, configurePool } from './worker-runner.mjs';
+ import { Errors } from '../errors/app-error.mjs';
+ import { getCapability, listCapabilities } from '../plugins/registry.mjs';
++import { putPending } from '../confirm/pending-store.mjs';
+ import * as openhab from '../../plugins/openhab/openhab-adapter.mjs';
+ import * as openwrt from '../../plugins/openwrt/openwrt-adapter.mjs';
+ import * as kidsweb from '../../instances/kidsweb/kidsweb-adapter.mjs';
+@@ -364,7 +365,29 @@ async function _dispatchToolCall(args, globalCfg) {
+     if (policyResult.need_confirm) {
+       const capabilityStr = /** @type {string} */ (policyCtx.capability || op);
+       incNeedConfirm(role || 'unknown', capabilityStr);
+-      throw Errors.NeedConfirmation(capabilityStr, policyResult.details);
++      
++      // Generate requestId and store pending confirmation
++      const requestId = correlationId || crypto.randomUUID();
++      
++      // Sanitize args: remove any fields that might contain secrets
++      const sanitizedArgs = { ...opArgs };
++      const sensitiveKeys = ['password', 'secret', 'token', 'key', 'apiKey', 'apiSecret', 'passphrase'];
++      for (const key of sensitiveKeys) {
++        if (key in sanitizedArgs) {
++          sanitizedArgs[key] = '[REDACTED]';
++        }
++      }
++      
++      // Store pending payload (no secrets, TTL 2 minutes)
++      putPending(requestId, {
++        capability: capabilityStr,
++        args: { plugin, instance, op, args: sanitizedArgs, capability },
++        ctx: { actor, role, ip },
++        correlationId: requestId
++      });
++      
++      const errorDetails = { ...policyResult.details, requestId };
++      throw Errors.NeedConfirmation(capabilityStr, errorDetails);
+     }
+     
+     // Handle policy denial
+diff --git a/src/server.mjs b/src/server.mjs
+index 3efd9ec..8454233 100644
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -25,6 +25,7 @@ import { setRegistry } from './core/plugins/registry.mjs';
+ import { initDispatcher, dispatchToolCall, dispatchViaPlan } from './core/exec/dispatcher.mjs';
+ import { buildPromptFromProfileStack, getPromptForPlan, buildProfileMemoryFragment } from './core/prompt/prompt-builder.mjs';
+ import { plan, getAdapterLabel } from './core/router/planner.mjs';
++import { getPending, deletePending, gc as gcPendingStore } from './core/confirm/pending-store.mjs';
+ import { saveLastProfile } from './core/router/profile-resolver.mjs';
+ import { resolveUserRole } from './core/auth/role-resolver.mjs';
+ import { resolveUserFromIP } from './core/auth/ip-to-user-mapping.mjs';
+@@ -351,14 +352,15 @@ function buildCallToolDef() {
+ // ───────────────────────────────────────────────────────────────────────────────
+ // Execute with profile stack (capability-based routing)
+ // ───────────────────────────────────────────────────────────────────────────────
+-async function runWithProfiles({ userInput, instances, profileStack, actor, role, ip }) {
++async function runWithProfiles({ userInput, instances, profileStack, actor, role, ip, confirmed }) {
+   logger.debug('Running with profiles', {
+     hasProfileStack: !!profileStack,
+     primaryProfile: profileStack?.primary?.id,
+     globalProfile: profileStack?.global?.id,
+     instances,
+     actor,
+-    role
++    role,
++    confirmed
+   });
+   
+   // Validation: profileStack is required
+@@ -447,11 +449,12 @@ async function runWithProfiles({ userInput, instances, profileStack, actor, role
+       
+       console.log(`  📞 call_tool(plugin="${args.plugin}", instance="${args.instance}", op="${args.op}", args=${JSON.stringify(args.args || {})})`);
+       
+-      // Inject actor context (role, ip) into tool call args
++      // Inject actor context (role, ip, confirmed) into tool call args
+       const argsWithContext = {
+         ...args,
+         actor: actor,
+         role: role,
++        confirmed: confirmed === true,
+         ip: ip
+       };
+       
+@@ -626,8 +629,8 @@ Overlays are contextual prompt layers that auto-activate based on keywords and e
+ // ───────────────────────────────────────────────────────────────────────────────
+ // Orchestration: capability-based routing with profiles
+ // ───────────────────────────────────────────────────────────────────────────────
+-async function orchestrate(userInput, req) {
+-  logger.info('Orchestrate started', { input: redactUserInput(userInput) });
++async function orchestrate(userInput, req, confirmed = false) {
++  logger.info('Orchestrate started', { input: redactUserInput(userInput), confirmed });
+   
+   let actor = resolveActor(req);
+   logger.debug('Resolved actor', { actor });
+@@ -739,7 +742,8 @@ async function orchestrate(userInput, req) {
+           profileStack,
+           actor,
+           role,
+-          ip: req.ip
++          ip: req.ip,
++          confirmed
+         });
+         
+         logger.info('Request completed', { replyLength: reply?.length || 0 });
+@@ -802,7 +806,8 @@ async function orchestrate(userInput, req) {
+             profileStack,
+             actor,
+             role,
+-            ip: req.ip
++            ip: req.ip,
++            confirmed
+           });
+           
+           logger.info('Disambiguation auto-selected', { 
+@@ -833,6 +838,9 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
+     const input = req.body?.input;
+     if (!input || typeof input !== 'string') return res.status(400).json({ error: 'input.required' });
+     
++    // Extract confirmed flag from request body (boolean, defaults to false)
++    const confirmed = req.body?.confirmed === true;
++    
+     // Log request info including user/role details
+     actor = req.headers['x-user-id'] 
+       || req.cookies?.user_id 
+@@ -848,10 +856,11 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
+       method: req.method,
+       actor,
+       ip: req.ip || req.socket?.remoteAddress || 'unknown',
+-      input_preview: redactUserInput(input).substring(0, 100)
++      input_preview: redactUserInput(input).substring(0, 100),
++      confirmed
+     });
+     
+-    const reply = await orchestrate(input, req);
++    const reply = await orchestrate(input, req, confirmed);
+     const durationMs = Date.now() - startTime;
+     
+     // Apply TTS audio hints if text contains technical content
+@@ -890,6 +899,28 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
+     // Track error
+     metrics.errors.inc({ type: e.name || 'UnknownError' });
+     
++    // Handle NeedConfirmation error (HTTP 409)
++    if (e.code === 'ERR_NEED_CONFIRMATION') {
++      logger.warn('Confirmation required', {
++        path: req.path,
++        method: req.method,
++        actor,
++        capability: e.details?.capability,
++        requestId: e.details?.requestId,
++        status: 409
++      });
++      
++      return res.status(409).json({
++        ok: false,
++        need_confirm: true,
++        capability: e.details?.capability,
++        requestId: e.details?.requestId,
++        reason: 'need_confirm',
++        message: e.message,
++        details: e.details
++      });
++    }
++    
+     logger.error('Request failed', {
+       path: req.path,
+       method: req.method,
+@@ -902,6 +933,122 @@ app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
+   }
+ });
+ 
++// ───────────────────────────────────────────────────────────────────────────────
++// CONFIRM - Two-step confirmation endpoint (POST /api/assistant/confirm)
++// ───────────────────────────────────────────────────────────────────────────────
++app.post(['/api/assistant/confirm', '/assistant/api/assistant/confirm'], async (req, res) => {
++  const startTime = Date.now();
++  let actor = 'unknown';
++  
++  try {
++    const { requestId } = req.body || {};
++    
++    if (!requestId || typeof requestId !== 'string') {
++      return res.status(400).json({ 
++        ok: false, 
++        error: 'requestId.required',
++        message: 'Missing or invalid requestId in request body'
++      });
++    }
++    
++    // Resolve actor
++    actor = resolveActor(req);
++    
++    logger.info('Confirm request received', {
++      path: req.path,
++      method: req.method,
++      actor,
++      requestId,
++      ip: req.ip || req.socket?.remoteAddress || 'unknown'
++    });
++    
++    // Retrieve pending confirmation
++    const pending = getPending(requestId);
++    
++    if (!pending) {
++      logger.warn('Pending confirmation not found or expired', {
++        requestId,
++        actor
++      });
++      
++      return res.status(404).json({
++        ok: false,
++        error: 'expired',
++        message: 'Confirmation request expired or not found. Please retry the original operation.'
++      });
++    }
++    
++    // Verify actor matches (security check)
++    if (pending.ctx?.actor && pending.ctx.actor !== actor) {
++      logger.warn('Actor mismatch in confirmation', {
++        requestId,
++        expectedActor: pending.ctx.actor,
++        actualActor: actor
++      });
++      
++      return res.status(403).json({
++        ok: false,
++        error: 'actor_mismatch',
++        message: 'Confirmation request belongs to a different user'
++      });
++    }
++    
++    // Re-dispatch with confirmed=true
++    logger.debug('Re-dispatching with confirmation', {
++      requestId,
++      capability: pending.capability,
++      actor
++    });
++    
++    const argsWithConfirmed = {
++      ...pending.args,
++      actor: pending.ctx?.actor || actor,
++      role: pending.ctx?.role,
++      ip: pending.ctx?.ip || req.ip,
++      confirmed: true,
++      correlationId: pending.correlationId || requestId
++    };
++    
++    const result = await dispatchToolCall(argsWithConfirmed, cfg);
++    
++    // Delete pending entry on success
++    deletePending(requestId);
++    
++    const durationMs = Date.now() - startTime;
++    
++    logger.info('Confirmation completed', {
++      requestId,
++      capability: pending.capability,
++      actor,
++      durationMs,
++      status: 200
++    });
++    
++    return res.status(200).json({
++      ok: true,
++      status: 'completed',
++      result,
++      capability: pending.capability
++    });
++    
++  } catch (e) {
++    metrics.errors.inc({ type: e.name || 'UnknownError' });
++    
++    logger.error('Confirmation failed', {
++      path: req.path,
++      method: req.method,
++      actor,
++      status: 500,
++      error: e.message || String(e)
++    });
++    
++    return res.status(500).json({ 
++      ok: false,
++      error: String(e.message || e) 
++    });
++  }
++});
++
+ // ───────────────────────────────────────────────────────────────────────────────
+ // WHO AM I - Get current user info
+ // ───────────────────────────────────────────────────────────────────────────────
+@@ -1227,8 +1374,14 @@ console.log('✅ System ready for traffic');
+ const port = Number(process.env.PORT || 7777);
+ const server = app.listen(port, () => console.log(`Server beží na http://localhost:${port}  model=${model}`));
+ 
++// Periodic garbage collection for pending confirmations (every 30 seconds)
++const gcInterval = setInterval(() => {
++  gcPendingStore();
++}, 30_000);
++
+ function shutdown() { 
+   console.log('🛑 Shutting down gracefully...');
++  clearInterval(gcInterval);
+   shutdownJobQueue();
+   try { 
+     server.close(() => {

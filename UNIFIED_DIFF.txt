@@ -1,0 +1,398 @@
+================================================================================
+UNIFIED DIFF: Per-Role Rate Limiting + Circuit Breaker Metrics + Readiness + CI Test
+================================================================================
+
+─── 1) Per-Role Rate Limiting ──────────────────────────────────────────────────
+
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -190,10 +190,25 @@ app.use(express.json({ limit: '1mb' }));
+ 
+ // Initialize per-actor rate limiter
+ const rateLimiterCfg = cfg.rate_limit || {};
+ const actorRateLimiter = new RateLimiter({
+   capacity: rateLimiterCfg.capacity || 20,
+   refillRate: rateLimiterCfg.refill_rate || 2,
+   refillInterval: rateLimiterCfg.refill_interval || 1000
+ });
+ 
++// Create per-role rate limiters (if configured)
++const roleLimiters = {};
++if (rateLimiterCfg.roles) {
++  for (const [role, limits] of Object.entries(rateLimiterCfg.roles)) {
++    roleLimiters[role] = new RateLimiter({
++      capacity: limits.points,
++      refillRate: Math.ceil(limits.points / (limits.durationSec || 60)), // distribute evenly
++      refillInterval: 1000 // 1 second
++    });
++    logger.info(`Created rate limiter for role: ${role}`, { points: limits.points, durationSec: limits.durationSec });
++  }
++}
++
+ // Helmet – priateľské pre HTTP/LAN (žiadne vynútené COOP/COEP/HTTPS)
+ app.use(helmet({
+   crossOriginOpenerPolicy: false,
+@@ -268,7 +283,12 @@ const rpm = Number.isFinite(serverCfg.rate_limit_per_min) ? serverCfg.rate_limi
+ app.use('/api/', rateLimit({ windowMs: 60 * 1000, max: rpm, standardHeaders: true, legacyHeaders: false }));
+ app.use('/api/', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+ 
+ // Per-actor token bucket rate limiting (applied to all /api routes)
+-app.use('/api/', rateLimitMiddleware(actorRateLimiter, resolveActor));
++app.use('/api/', rateLimitMiddleware(
++  actorRateLimiter, 
++  resolveActor,
++  roleLimiters,
++  (req) => req.user?.role || resolveUserRole(req)
++));
+ 
+ // ───────────────────────────────────────────────────────────────────────────────
+ // Job Queue Setup
+
+--- a/README.md
++++ b/README.md
+@@ -462,13 +462,29 @@ auth:
+ 
+ Two-tier rate limiting:
+ 
+ **1. Global RPM Limit** (per IP, default 60/min):
+ ```yaml
+ server:
+   rate_limit_per_min: 60
+ ```
+ 
+ **2. Per-Actor Token Bucket** (fine-grained control):
++
++Global defaults apply to all actors unless overridden by role:
+ ```yaml
+ rate_limit:
+   capacity: 20           # Max tokens per actor
+   refill_rate: 2         # Tokens added per interval
+   refill_interval: 1000  # Refill every 1000ms
++  
++  # Per-role overrides (uses separate buckets)
++  roles:
++    admin:   { points: 120, durationSec: 60 }  # 120 requests/min
++    parent:  { points: 60,  durationSec: 60 }  # 60 requests/min
++    guest:   { points: 20,  durationSec: 60 }  # 20 requests/min
++    kid:     { points: 10,  durationSec: 60 }  # 10 requests/min
+ ```
+ 
++**Behavior:**
++- If actor has a role AND `rate_limit.roles[role]` exists → use role-specific bucket
++- Otherwise → use global defaults (capacity/refill_rate/refill_interval)
++- Each role gets isolated buckets (admin won't drain parent's tokens)
++- Actor keying: IP + actor ID (preserves per-user isolation)
++
+ View current token buckets: `GET /metrics` (search for `assistant_rate_limit_tokens`)
+
+
+─── 2) Circuit Breaker & ABAC Metrics ──────────────────────────────────────────
+
+--- a/src/core/telemetry/metrics.mjs
++++ b/src/core/telemetry/metrics.mjs
+@@ -247,6 +247,18 @@ export const metrics = {
+   plannerLlmUsed: new Counter(
+     'planner_llm_used_in_decision_total',
+     'LLM intents actually used in routing decision',
+     ['used'] // true, false
+-  )
++  ),
++  
++  // Circuit breaker metrics
++  circuitOpen: new Counter(
++    'assistant_circuit_open_total',
++    'Total number of circuit breaker opens (prevents cascading failures)',
++    ['instance', 'op']
++  ),
++  
++  // ABAC policy denials
++  policyDenied: new Counter(
++    'assistant_policy_denied_total',
++    'Total number of requests denied by ABAC policies',
++    ['role', 'capability', 'reason']
++  )
+ };
+ 
+@@ -283,3 +295,23 @@ export function resetMetrics() {
+     }
+   }
+ }
++
++/**
++ * Increment circuit breaker open counter
++ * @param {string} instance - Instance ID
++ * @param {string} op - Operation name
++ */
++export function incCircuitOpen(instance, op) {
++  metrics.circuitOpen.inc({ instance, op });
++}
++
++/**
++ * Increment ABAC policy denied counter
++ * @param {string} role - User role
++ * @param {string} capability - Requested capability
++ * @param {string} reason - Denial reason
++ */
++export function incPolicyDenied(role, capability, reason) {
++  metrics.policyDenied.inc({ role, capability, reason });
++}
+
+--- a/src/core/exec/dispatcher.mjs
++++ b/src/core/exec/dispatcher.mjs
+@@ -33,6 +33,7 @@ import { 
+   recordFailure 
+ } from '../resilience/circuit-breaker.mjs';
+ import { evalPolicies } from '../policy/abac.mjs';
++import { incCircuitOpen, incPolicyDenied } from '../telemetry/metrics.mjs';
+ 
+ // ───────────────────────────────────────────────────────────────────────────────
+ // Global registry (set by initDispatcher)
+@@ -354,6 +355,8 @@ export async function callAdapter({
+     const policyResult = evalPolicies(globalCfg.policies, policyCtx);
+     if (!policyResult.ok) {
+       console.warn('[dispatcher] Policy denied:', policyResult);
++      const capability = /** @type {string} */ (policyCtx.capability || op);
++      incPolicyDenied(role || 'unknown', capability, policyResult.reason || 'denied');
+       const details = /** @type {any} */ (policyResult).details;
+       throw Errors.PolicyDenied(policyResult.reason, details);
+     }
+@@ -371,6 +374,7 @@ export async function callAdapter({
+   if (!_internal) {
+     const circuitKey = getKey(instance, op);
+     if (!canCall(circuitKey)) {
++      incCircuitOpen(instance, op);
+       throw Errors.TemporaryUnavailable(instance, op, 'circuit_open');
+     }
+   }
+
+--- a/README.md
++++ b/README.md
+@@ -498,6 +498,24 @@ npm install prom-client
+ Access metrics:
+ ```bash
+ curl http://localhost:7777/metrics
+ ```
+ 
++**Custom Metrics:**
++
++| Metric | Type | Labels | Description |
++|--------|------|--------|-------------|
++| `assistant_requests_total` | Counter | `action`, `adapter` | Total requests processed |
++| `assistant_errors_total` | Counter | `type` | Total errors by type |
++| `assistant_request_duration_seconds` | Histogram | `route`, `method` | Request latency |
++| `assistant_circuit_open_total` | Counter | `instance`, `op` | Circuit breaker activations (prevents cascading failures) |
++| `assistant_policy_denied_total` | Counter | `role`, `capability`, `reason` | ABAC policy denials (security audit trail) |
++| `planner_llm_calls_total` | Counter | `status` | LLM intent classification calls |
++| `planner_llm_latency_ms` | Histogram | - | LLM latency distribution |
++
++**Circuit Breaker Metrics:**
++- `instance`: Instance ID (e.g., `oh_home`, `kidsweb`)
++- `op`: Operation name (e.g., `wifi_set`, `device_block`)
++- High values indicate repeated failures; check instance health
++
++**ABAC Denial Metrics:**
++- `role`: User role (admin/parent/guest/kid)
++- `capability`: Denied capability (e.g., `wifi.set`, `firewall.*`)
++- `reason`: Denial reason (`time_restriction`, `ip_mismatch`, `role_denied`, `default_deny`)
++- Use for security auditing and policy tuning
+
+
+─── 3) Readiness Endpoint ──────────────────────────────────────────────────────
+
+--- a/src/server.mjs
++++ b/src/server.mjs
+@@ -86,6 +86,9 @@ if (!validationResult.valid) {
+ }
+ console.log('✅ Configuration validated');
+ 
++// Readiness tracking (set to true after all initialization)
++let isReady = false;
++
+ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+ 
+ // ───────────────────────────────────────────────────────────────────────────────
+@@ -168,6 +171,10 @@ initDispatcher({ cfg, registry: allPlugins });
+ console.log('✅ Dispatcher initialized');
+ logger.info('Dispatcher initialized with plugins', { plugins: allPlugins.map(p => `${p.type}@${p.id}`) });
+ 
++// Mark system as ready AFTER all critical components initialized
++isReady = true;
++console.log('✅ System ready');
++
+ // ───────────────────────────────────────────────────────────────────────────────
+ // HTTP server
+ // ───────────────────────────────────────────────────────────────────────────────
+@@ -849,6 +856,25 @@ app.get('/healthz', async (req, res) => {
+   }
+ });
+ 
++// ═══════════════════════════════════════════════════════════════════════════════
++// Readiness check (for load balancers)
++// ═══════════════════════════════════════════════════════════════════════════════
++app.get('/readyz', async (req, res) => {
++  if (!isReady) {
++    return res.status(503).json({
++      ok: false,
++      reason: 'System still initializing (configs, plugins, memory)',
++      timestamp: Date.now()
++    });
++  }
++  
++  // System is ready for traffic
++  res.json({
++    ok: true,
++    timestamp: Date.now()
++  });
++});
++
+ // ═══════════════════════════════════════════════════════════════════════════════
+ // Prometheus metrics endpoint
+ // ═══════════════════════════════════════════════════════════════════════════════
+
+--- a/README.md
++++ b/README.md
+@@ -518,6 +518,37 @@ curl http://localhost:7777/metrics
+ - `reason`: Denial reason (`time_restriction`, `ip_mismatch`, `role_denied`, `default_deny`)
+ - Use for security auditing and policy tuning
+ 
++### Health & Readiness Checks
++
++Two endpoints for different monitoring purposes:
++
++**1. Liveness: `GET /healthz`** (process health)
++
++Returns 200 if process is alive and critical components responding:
++- Vector DB connectivity check
++- Memory store health
++- Returns 503 if any critical component failing
++
++Use for: **Container orchestrators to restart dead processes**
++
++```json
++{
++  "ok": true,
++  "timestamp": 1234567890,
++  "vector_db": { "ok": true, "stats": {...} }
++}
++```
++
++**2. Readiness: `GET /readyz`** (ready for traffic)
++
++Returns 200 only after full initialization:
++- Configs validated
++- Plugins loaded
++- Memory/vector stores initialized
++- Returns 503 during startup or if initialization failed
++
++Use for: **Load balancers to route traffic only when ready**
++
++**Docker Compose users:** If you have a healthcheck on `/healthz`, consider switching to `/readyz` for load balancers to avoid premature traffic routing during startup.
++
+ ### Policy (ABAC) - Fine-Grained Access Control
+ 
+
+
+─── 4) CI Test for Planner Thresholds ──────────────────────────────────────────
+
+--- /dev/null
++++ b/test/test-planner-thresholds.mjs
+@@ -0,0 +1,72 @@
++#!/usr/bin/env node
++/**
++ * CI Test: Enforce safe planner thresholds
++ * 
++ * Validates that planner confidence thresholds are not dangerously low,
++ * which could lead to accidental execution of unintended operations.
++ * 
++ * Safety thresholds:
++ * - auto_execute_min >= 0.70 (70% confidence minimum)
++ * - delta_min >= 0.10 (10% gap between top candidates)
++ * - Risky capabilities must NOT reduce below 0.70
++ */
++
++import { loadAllConfigs } from '../src/core/config/load-all.mjs';
++import assert from 'node:assert';
++
++console.log('🔍 Testing planner threshold safety...\n');
++
++// Load configuration
++const cfg = loadAllConfigs('./config');
++const planner = cfg.planner || {};
++const thresholds = planner.thresholds || {};
++
++// Test 1: Global auto_execute_min threshold
++const autoExecuteMin = thresholds.auto_execute_min || 0;
++console.log(`✓ Checking auto_execute_min: ${autoExecuteMin}`);
++assert.ok(
++  autoExecuteMin >= 0.70,
++  `UNSAFE: planner.thresholds.auto_execute_min (${autoExecuteMin}) is below 0.70. This could cause accidental execution!`
++);
++console.log('  ✅ auto_execute_min >= 0.70\n');
++
++// Test 2: Global delta_min threshold
++const deltaMin = thresholds.delta_min || 0;
++console.log(`✓ Checking delta_min: ${deltaMin}`);
++assert.ok(
++  deltaMin >= 0.10,
++  `UNSAFE: planner.thresholds.delta_min (${deltaMin}) is below 0.10. This could cause disambiguation failures!`
++);
++console.log('  ✅ delta_min >= 0.10\n');
++
++// Test 3: Per-capability overrides (risky operations must NOT weaken thresholds)
++const riskyCapabilities = [
++  'wifi.set',
++  'openwrt.wifi.set',
++  'firewall.set',
++  'openwrt.firewall.set',
++  'system.reboot',
++  'openwrt.system.reboot',
++  'net.reboot',
++  'device.block'
++];
++
++const perCapability = thresholds.perCapability || {};
++let overrideCount = 0;
++
++for (const cap of riskyCapabilities) {
++  if (perCapability[cap]) {
++    overrideCount++;
++    const capMin = perCapability[cap].auto_execute_min || autoExecuteMin;
++    console.log(`✓ Checking risky capability "${cap}": ${capMin}`);
++    assert.ok(
++      capMin >= 0.70,
++      `UNSAFE: perCapability["${cap}"].auto_execute_min (${capMin}) is below 0.70!`
++    );
++    console.log(`  ✅ ${cap} threshold safe (>= 0.70)\n`);
++  }
++}
++
++console.log(`✅ All planner thresholds are safe!`);
++console.log(`   Global: auto_execute_min=${autoExecuteMin}, delta_min=${deltaMin}`);
++console.log(`   Risky capability overrides checked: ${overrideCount}/${riskyCapabilities.length}\n`);
+
+--- a/package.json
++++ b/package.json
+@@ -11,7 +11,7 @@
+     "build-index": "node src/cli/build-index.mjs",
+     "test-embeddings": "node src/cli/test-embeddings.mjs",
+-    "test": "node test/test-adapters-load.mjs && node test/test-error-model.mjs",
++    "test": "node test/test-adapters-load.mjs && node test/test-error-model.mjs && node test/test-planner-thresholds.mjs",
+     "test:quick": "node test/quick-test.sh",
+     "test:plugins": "node --test test/plugin-*.conformance.mjs",
+     "plugin:scaffold": "node scripts/scaffold-plugin.mjs",
+
+--- a/README.md
++++ b/README.md
+@@ -40,6 +40,8 @@ npm start
+ Server beží na: **http://localhost:7777**  
+ Web klient: **http://localhost:7777/assistant/**
+ 
++**CI enforces safe planner thresholds** (auto_execute_min >= 0.70, delta_min >= 0.10) to prevent accidental execution.
++
+ ---
+ 
+ ## 📁 Configuration Split
+
+================================================================================
+END OF UNIFIED DIFF
+================================================================================
