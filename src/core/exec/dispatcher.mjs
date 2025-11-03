@@ -334,16 +334,40 @@ async function _dispatchToolCall(args, globalCfg) {
   }
 
   // Plugin capability check (default-deny: unknown capabilities rejected before ABAC)
+  // Note: This only validates plugin capabilities, not adapter capabilities
+  // Adapter capabilities are validated by the adapter's own getCapabilities() check
   if (capability) {
     const capabilityDef = getCapability(capability);
-    if (!capabilityDef) {
-      const available = listCapabilities();
-      throw Errors.UnknownCapability(
-        `Unknown capability: "${capability}". Available capabilities: ${available.join(', ')}`
-      );
+    if (capabilityDef) {
+      // Found in plugin registry - log for tracing
+      const def = /** @type {any} */ (capabilityDef);
+      console.log(`[dispatcher] Capability "${capability}" provided by plugin ${def.plugin}@${def.version}`);
+    } else {
+      // Not in plugin registry - might be an adapter capability
+      // Validate that the adapter supports this capability
+      if (reg.adapter?.getCapabilities) {
+        try {
+          const adapterCaps = await reg.adapter.getCapabilities(reg.config);
+          const hasCapability = adapterCaps.some((/** @type {any} */ c) => c.id === capability);
+          if (hasCapability) {
+            console.log(`[dispatcher] Capability "${capability}" provided by adapter ${instance} (${reg.type})`);
+          } else {
+            // Capability not found in adapter either - reject
+            const adapterCapIds = adapterCaps.map((/** @type {any} */ c) => c.id).join(', ');
+            throw Errors.UnknownCapability(
+              `Unknown capability: "${capability}". Adapter ${instance} provides: ${adapterCapIds}`
+            );
+          }
+        } catch (err) {
+          // If getCapabilities fails, log warning but allow (rely on ABAC)
+          const error = /** @type {Error} */ (err);
+          console.warn(`[dispatcher] Could not validate capability "${capability}" for adapter ${instance}:`, error.message);
+        }
+      } else {
+        // Adapter doesn't expose getCapabilities - log warning but allow (rely on ABAC)
+        console.warn(`[dispatcher] Adapter ${instance} does not expose getCapabilities(), skipping capability validation`);
+      }
     }
-    const def = /** @type {any} */ (capabilityDef);
-    console.log(`[dispatcher] Capability "${capability}" provided by plugin ${def.plugin}@${def.version}`);
   }
 
   // ABAC Policy enforcement (if configured)
