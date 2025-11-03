@@ -22,9 +22,9 @@ policies:
       "lights.*", "scenes.*", "climate.*", "blinds.*", "hab_get_*"
     ]
 
-  - description: "Default deny everything unless explicitly allowed"
-    deny: true
-    capabilities: ["*"]
+  # NOTE: Default deny rule removed - ABAC evaluator has built-in default-deny
+  # If no allow rule matches, the evaluator returns {ok: false, reason: 'default_deny'}
+  # Adding an explicit deny rule here would override ALL allow rules above!
 
 # Capability-based ACL (role capabilities)
 acl:
