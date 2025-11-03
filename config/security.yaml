@@ -5,6 +5,23 @@
 # Policies are evaluated in order; first matching policy wins
 # IMPORTANT: Allow rules must come BEFORE deny rules
 policies:
+  - description: "Risky operations require confirmation (all roles)"
+    allow: true
+    require_confirm: true
+    capabilities: [
+      # Network write operations
+      "wifi.set", "wifi_set",
+      "dhcp.set", "dhcp_set", 
+      "firewall.set", "firewall_set",
+      "device.block", "net_block_device",
+      # Kids control operations
+      "kids.set_limit", "kids_set_limit",
+      "kids.block", "kids_block",
+      "kids.unblock", "kids_unblock",
+      # System operations
+      "system.backup", "system.restore"
+    ]
+
   - description: "Admins have full access (no time/IP restrictions)"
     allow: true
     roles: ["admin"]
