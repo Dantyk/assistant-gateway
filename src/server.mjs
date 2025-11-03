@@ -449,13 +449,34 @@ async function runWithProfiles({ userInput, instances, profileStack, actor, role
       
       console.log(`  📞 call_tool(plugin="${args.plugin}", instance="${args.instance}", op="${args.op}", args=${JSON.stringify(args.args || {})})`);
       
-      // Inject actor context (role, ip, confirmed) into tool call args
+      // Resolve capability ID from operation name (for ABAC policy evaluation)
+      // The operation name (e.g., "notes_search") needs to be mapped to capability ID (e.g., "notes.search")
+      let capabilityId = args.capability; // Use if already provided
+      if (!capabilityId && args.instance && args.op) {
+        try {
+          const REGISTRY = (/** @type {any} */ (global)).REGISTRY || {};
+          const adapter = REGISTRY[args.instance];
+          if (adapter?.adapter?.getCapabilities) {
+            const caps = await adapter.adapter.getCapabilities(adapter.config);
+            const matching = caps.find(c => c.operation === args.op);
+            if (matching) {
+              capabilityId = matching.id;
+              console.log(`  🔍 Resolved capability: ${args.op} → ${capabilityId}`);
+            }
+          }
+        } catch (err) {
+          console.warn(`  ⚠️  Failed to resolve capability for op=${args.op}:`, err.message);
+        }
+      }
+      
+      // Inject actor context (role, ip, confirmed, capability) into tool call args
       const argsWithContext = {
         ...args,
         actor: actor,
         role: role,
         confirmed: confirmed === true,
-        ip: ip
+        ip: ip,
+        capability: capabilityId // Pass resolved capability to dispatcher for ABAC
       };
       
       const out = await dispatchToolCall(argsWithContext, cfg);
