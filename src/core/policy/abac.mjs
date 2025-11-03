@@ -206,7 +206,8 @@ function matchGlob(capabilityId, pattern) {
 function isInTimeWindow(now, window) {
   if (!window.from || !window.to) return true;
   
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  // Use UTC time to avoid timezone issues in multi-server environments
+  const currentMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
   const [fromH, fromM] = window.from.split(':').map(Number);
   const [toH, toM] = window.to.split(':').map(Number);
   
