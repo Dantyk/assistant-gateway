@@ -21,6 +21,7 @@ function expandEnvInObject(obj) {
   }
   if (Array.isArray(obj)) return obj.map(v => expandEnvInObject(v));
   if (typeof obj === 'object') {
+    /** @type {Record<string, any>} */
     const out = {};
     for (const [k,v] of Object.entries(obj)) out[k] = expandEnvInObject(v);
     return out;
@@ -44,11 +45,12 @@ function loadYamlFile(filePath) {
 
 /**
  * Deep merge two objects with source taking precedence
- * @param {object} target - Base object
- * @param {object} source - Object to merge (takes precedence)
- * @returns {object} Merged object
+ * @param {Record<string, any>} target - Base object
+ * @param {Record<string, any>} source - Object to merge (takes precedence)
+ * @returns {Record<string, any>} Merged object
  */
 function deepMerge(target, source) {
+  /** @type {Record<string, any>} */
   const result = { ...target };
   
   for (const key of Object.keys(source)) {
@@ -67,7 +69,7 @@ function deepMerge(target, source) {
 /**
  * Load all configuration files and merge them
  * @param {string} [configDir='./config'] - Directory containing config files
- * @returns {object} Merged configuration with __sources metadata
+ * @returns {Record<string, any>} Merged configuration with __sources metadata
  */
 export function loadAllConfigs(configDir = './config') {
   const assistantPath = path.join(configDir, 'assistant.yaml');
@@ -85,6 +87,7 @@ export function loadAllConfigs(configDir = './config') {
   const runtime = loadYamlFile(runtimePath);
   
   // Start with assistant as base
+  /** @type {Record<string, any>} */
   let merged = { ...assistant };
   
   // Merge security (overrides assistant for security keys)
@@ -109,7 +112,7 @@ export function loadAllConfigs(configDir = './config') {
 
 /**
  * Check if configuration has required sections
- * @param {object} cfg - Configuration object
+ * @param {Record<string, any>} cfg - Configuration object
  * @returns {boolean} True if config is ready for use
  */
 export function isReadyConfig(cfg) {

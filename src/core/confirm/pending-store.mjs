@@ -12,7 +12,9 @@
 import { log } from '../../utils/logger.mjs';
 
 const logger = {
+  /** @param {...any} args */
   debug: (...args) => log('[pending-store]', ...args),
+  /** @param {...any} args */
   warn: (...args) => console.warn('[pending-store]', ...args)
 };
 
