@@ -229,7 +229,7 @@ async function showConfirmationDialog(data, originalText) {
     setBusy(true);
     try {
       // Send confirmation
-      const resp = await fetch('/assistant/api/confirm', {
+      const resp = await fetch('/assistant/api/assistant/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ requestId })
