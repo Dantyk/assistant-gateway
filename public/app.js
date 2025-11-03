@@ -171,6 +171,12 @@ async function callAssistant(text, isRetry = false) {
     const data = await resp.json();
 
     if (!resp.ok) {
+      // Handle confirmation required (HTTP 409)
+      if (resp.status === 409 && data.requestId) {
+        await showConfirmationDialog(data, text);
+        return;
+      }
+      
       const errorMsg = data.error || `HTTP ${resp.status}: ${resp.statusText}`;
       showErrorDialog(errorMsg, text);
       speak('Nastala chyba.');
@@ -202,6 +208,54 @@ async function callAssistant(text, isRetry = false) {
     speak('Nastala chyba pripojenia.');
   } finally {
     setBusy(false);
+  }
+}
+
+// Show confirmation dialog for risky operations (HTTP 409)
+async function showConfirmationDialog(data, originalText) {
+  const { requestId, capability, tool, message } = data;
+  
+  log(`<b style="color: #ff9800;">⚠️ Vyžaduje potvrdenie:</b> ${capability || tool?.op || 'operácia'}`);
+  
+  const confirmMsg = message || 
+    `Túto operáciu je potrebné potvrdiť:\n\n` +
+    `Operácia: ${capability || tool?.op || 'neznáma'}\n` +
+    `Pôvodný príkaz: "${originalText}"\n\n` +
+    `Chcete pokračovať?`;
+  
+  const shouldConfirm = confirm(confirmMsg);
+  
+  if (shouldConfirm) {
+    setBusy(true);
+    try {
+      // Send confirmation
+      const resp = await fetch('/assistant/api/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId })
+      });
+      
+      const result = await resp.json();
+      
+      if (resp.ok) {
+        const reply = result.reply || result.result || 'Operácia bola potvrdená a vykonaná.';
+        const html = marked.parse(reply);
+        log(`<b>Asistent:</b> ${html}`);
+        speak(reply);
+      } else {
+        const errorMsg = result.error || `Potvrdenie zlyhalo (HTTP ${resp.status})`;
+        log(`<b style="color: #d32f2f;">⚠️ Chyba:</b> ${errorMsg}`);
+        speak('Potvrdenie zlyhalo.');
+      }
+    } catch (err) {
+      log(`<b style="color: #d32f2f;">⚠️ Chyba:</b> ${err.message}`);
+      speak('Nastala chyba pri potvrdení.');
+    } finally {
+      setBusy(false);
+    }
+  } else {
+    log(`<b style="color: #999;">✕ Operácia zrušená používateľom</b>`);
+    speak('Operácia zrušená.');
   }
 }
 
