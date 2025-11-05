@@ -4,6 +4,10 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.mjs",
+    "smoke:ready": "node scripts/smoke-readiness.mjs",
+  "verify:remote": "node scripts/verify-remote.mjs",
+  "router:cli": "node src/router/cli.mjs",
+  "learn:collect": "python services/learning/feedback_collector.py",
     "check-deps": "node src/scripts/check-deps.mjs",
     "postinstall": "node src/scripts/check-deps.mjs",
     "build-index": "node src/cli/build-index.mjs",

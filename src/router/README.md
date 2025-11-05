@@ -1,4 +1,6 @@
-# Router Modules
+# Router Modules (legacy)
+
+> Note: This router is maintained for specialized/legacy scenarios. The primary runtime path uses the capability-based Planner with Profiles (see ARCHITECTURE.md and PROFILES.md). Keep using these modules only if you explicitly wire them for custom routing.
 
 Policy-aware routing pre Assistant Gateway s RBAC, signals (keywords/regex/capabilities), scoring a disambiguáciou.
 

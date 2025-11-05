@@ -478,7 +478,9 @@ Content-Type: application/json
 
 ---
 
-## � TTS Audio Hints
+Note: `POST /api/assistant` is an alias of `POST /api/command` for the main assistant endpoint.
+
+## 🔊 TTS Audio Hints
 
 Server automaticky optimalizuje text pre **Text-to-Speech** výstup:
 
@@ -555,7 +557,7 @@ node --test test/openwrt-security.test.mjs
 
 ---
 
-## � Security & Operations
+## 🔐 Security & Operations
 
 ### CORS Configuration
 
@@ -849,7 +851,7 @@ curl -X POST http://localhost:7777/api/command \
 
 ---
 
-## � Writing Plugins
+## 🔌 Writing Plugins
 
 Assistant Gateway supports **pluggable architecture** for extending functionality. Plugins are discovered automatically from three sources:
 
@@ -1049,7 +1051,7 @@ Plugins declare risk level for security auditing:
 
 ---
 
-## � Plugin Scaffold
+## 🧰 Plugin Scaffold
 
 Create a new local plugin with automatic conformance tests:
 
@@ -1090,7 +1092,7 @@ npm start
 
 ---
 
-## �️ Production Hardening
+## 🛡️ Production Hardening
 
 ### ABAC Baseline (Default-Deny Policies)
 
@@ -1289,7 +1291,7 @@ async function dispatchTool(ctx, globalCfg) {
 
 ---
 
-## �📝 License
+## 📝 License
 
 MIT
 

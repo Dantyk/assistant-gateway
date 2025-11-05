@@ -37,7 +37,10 @@ import { logger } from './core/telemetry/logger.mjs';
 import * as memoryStore from './core/memory/memory-store.mjs';
 import { summarizeIfNeeded } from './core/memory/memory-summarizer.mjs';
 import { audioHints, hasTechnicalContent } from './core/tts/audioHints.mjs';
-import jobsRouter, { setupJobQueue, shutdownJobQueue } from './server-jobs.mjs';
+// Jobs API and queue are imported lazily to avoid native addon issues on some environments (e.g., UNC paths on Windows)
+let jobsRouter = null;
+let setupJobQueue = null;
+let shutdownJobQueue = null;
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Startup checks
@@ -294,22 +297,37 @@ app.use('/api/', rateLimitMiddleware(
 ));
 
 // ───────────────────────────────────────────────────────────────────────────────
-// Job Queue Setup
+// Job Queue Setup (lazy import; can be disabled via env JOBS_DISABLED=true)
 // ───────────────────────────────────────────────────────────────────────────────
 const jobQueueCfg = cfg.jobs || {};
-setupJobQueue({
-  dbPath: jobQueueCfg.db_path || './data/jobs.db',
-  pollInterval: jobQueueCfg.poll_interval || 5000,
-  maxRetries: jobQueueCfg.max_retries || 3,
-  concurrency: jobQueueCfg.concurrency || 5,
-});
-logger.info('Job queue initialized', { 
-  dbPath: jobQueueCfg.db_path || './data/jobs.db',
-  concurrency: jobQueueCfg.concurrency || 5,
-});
+const jobsDisabled = String(process.env.JOBS_DISABLED || '').toLowerCase() === 'true';
 
-// Mount job queue API routes
-app.use('/api', jobsRouter);
+if (!jobsDisabled) {
+  try {
+    const jobsModule = await import('./server-jobs.mjs');
+    jobsRouter = jobsModule.default;
+    setupJobQueue = jobsModule.setupJobQueue;
+    shutdownJobQueue = jobsModule.shutdownJobQueue;
+
+    setupJobQueue({
+      dbPath: jobQueueCfg.db_path || './data/jobs.db',
+      pollInterval: jobQueueCfg.poll_interval || 5000,
+      maxRetries: jobQueueCfg.max_retries || 3,
+      concurrency: jobQueueCfg.concurrency || 5,
+    });
+    logger.info('Job queue initialized', {
+      dbPath: jobQueueCfg.db_path || './data/jobs.db',
+      concurrency: jobQueueCfg.concurrency || 5,
+    });
+
+    // Mount job queue API routes
+    app.use('/api', jobsRouter);
+  } catch (err) {
+    logger.warn('Jobs module disabled due to import error', { error: err.message });
+  }
+} else {
+  logger.info('Jobs subsystem disabled via JOBS_DISABLED=true');
+}
 
 // Metrics middleware (track all /api requests)
 app.use('/api/', (req, res, next) => {
@@ -851,7 +869,7 @@ async function orchestrate(userInput, req, confirmed = false) {
 // ───────────────────────────────────────────────────────────────────────────────
 // API
 // ───────────────────────────────────────────────────────────────────────────────
-app.post(['/api/command', '/assistant/api/command'], async (req, res) => {
+app.post(['/api/command', '/assistant/api/command', '/api/assistant', '/assistant/api/assistant'], async (req, res) => {
   // Declare actor in outer scope so it's available in catch block
   let actor = 'unknown';
   
@@ -1403,7 +1421,9 @@ const gcInterval = setInterval(() => {
 function shutdown() { 
   console.log('🛑 Shutting down gracefully...');
   clearInterval(gcInterval);
-  shutdownJobQueue();
+  try {
+    if (typeof shutdownJobQueue === 'function') shutdownJobQueue();
+  } catch {}
   try { 
     server.close(() => {
       console.log('✅ Server closed');

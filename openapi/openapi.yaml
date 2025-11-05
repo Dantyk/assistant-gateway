@@ -29,6 +29,42 @@ paths:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
 
+  /readyz:
+    get:
+      summary: Readiness check
+      operationId: readinessCheck
+      tags: [System]
+      responses:
+        '200':
+          description: Service is ready to receive traffic
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+                  timestamp:
+                    type: number
+                    example: 1730812345678
+        '503':
+          description: Service is still initializing and not ready yet
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: false
+                  reason:
+                    type: string
+                    example: "System still initializing (configs, plugins, memory)"
+                  timestamp:
+                    type: number
+                    example: 1730812345678
+
   /metrics:
     get:
       summary: Prometheus metrics
@@ -49,6 +85,8 @@ paths:
   /api/assistant:
     post:
       summary: Process assistant command
+      description: |
+        Canonical endpoint for assistant requests. The server also exposes a legacy alias at `/api/command` for backward compatibility.
       operationId: processCommand
       tags: [Assistant]
       requestBody:

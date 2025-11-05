@@ -127,43 +127,24 @@ assistant_active_adapters{type="all"}
 
 ### Core Configuration
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `OPENAI_API_KEY` | *(required)* | OpenAI API key for LLM |
-| `PORT` | `7777` | HTTP server port |
-| `LOG_LEVEL` | `info` | Log verbosity (`debug`, `info`, `warn`, `error`) |
-| `LOG_FORMAT` | `text` | Log format (`text`, `json`) |
-
 ### Logging
 
 **Development (human-readable):**
-```bash
-export LOG_LEVEL=debug
-export LOG_FORMAT=text
-node src/server.mjs
-```
-
 **Production (structured JSON):**
-```bash
 export LOG_LEVEL=info
 export LOG_FORMAT=json
 node src/server.mjs | tee logs/app.log
 ```
 
-### Performance Tuning
 
 **Database pragmas (SQLite):**
 - WAL mode: Enabled by default (better concurrency)
 - Synchronous: `NORMAL` (balance safety vs speed)
 - Cache size: 64MB
-
-**Rate limiting (configured in `assistant.yaml`):**
 ```yaml
 rate_limit:
   capacity: 20           # Max tokens per actor bucket
   refill_rate: 2         # Tokens added per refill
-  refill_interval: 1000  # Refill every 1 second
-```
 
 ---
 

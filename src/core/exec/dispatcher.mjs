@@ -225,6 +225,7 @@ export async function dispatchViaPlan({ text, user, role, globalCfg }) {
         instance,
         op,
         args: args || {},
+        capability: capabilityId || undefined,
       }, globalCfg);
     }
 

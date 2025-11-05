@@ -12,6 +12,14 @@ server:
     - "http://127.0.0.1:7777"
     - "http://192.168.1.195:7777"
 
+  # Telemetry options
+  telemetry:
+    # If true, use prom-client for /metrics (includes Node/default metrics)
+    # If false or omitted, use the built-in lightweight exporter
+    prom_client: false
+    # Hash actor IDs in metrics labels when true (privacy)
+    anonymize: false
+
 # Worker thread resource limits and timeouts
 workers:
   breaker:
